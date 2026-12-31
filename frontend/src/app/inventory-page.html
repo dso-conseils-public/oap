@@ -1,0 +1,129 @@
+<app-layout [tenant]="views()[0]?.schema?.tenant ?? 'OAP'">
+<main>
+  @if (metadataLoading()) { <p role="status">Chargement de l’inventaire…</p> }
+  @if (metadataError()) {
+    <div class="error" role="alert">
+      {{ metadataError() }}
+      <button mat-button type="button" (click)="reloadMetadata()">Réessayer</button>
+    </div>
+  }
+  @if (optionsError()) {
+    <div class="error" role="alert">
+      {{ optionsError() }}
+      <button mat-button type="button" (click)="refreshOptions()">Réessayer les options</button>
+    </div>
+  }
+  @for (view of views(); track view.key) {
+    <h1>{{ view.definition.name }}</h1>
+    <div class="inventory-heading"><span>{{ view.model.name }}</span>
+      <span>Dernière collecte : {{ lastCollection() || 'inconnue' }}</span>
+      <button mat-button type="button" (click)="refresh()" [disabled]="loading()">Actualiser</button>
+      <nav aria-label="Présentation des filtres">Filtres :
+        <a routerLink="." [queryParams]="{filtres: null}" queryParamsHandling="merge"
+          [attr.aria-current]="!sideFilters() ? 'page' : null">Bandeau</a>
+        <a routerLink="." [queryParams]="{filtres: 'volet'}" queryParamsHandling="merge"
+          [attr.aria-current]="sideFilters() ? 'page' : null">Volet latéral</a>
+      </nav>
+    </div>
+    <app-inventory-table [gridOptions]="view.gridOptions" [columns]="view.columns"
+      [sideFilters]="sideFilters()"
+      [jsonColumns]="view.jsonColumns" [documentLoader]="loadDocument" [target]="view.target"
+      [references]="view.references" [exportLoader]="loadExport"
+      [exportName]="view.model.id + '-' + view.definition.id" [storageKey]="view.storageKey"
+      (ready)="onGridReady($event)" (apply)="applyFilters()" (clear)="clearFilters()">
+      <span table-filter-summary>{{ filterSummary() || 'Aucun critère de formulaire' }}</span>
+      <label table-filter>Instance
+        <select name="instance" [(ngModel)]="filters.instance" [ngModelOptions]="{standalone: true}">
+          <option value="">Toutes</option>
+          @for (instance of view.options.instances; track instance.id) {
+            <option [value]="instance.id">{{ instance.name }} ({{ instance.id }})</option>
+          }
+        </select>
+      </label>
+      @for (field of view.definition.filters; track field) {
+        <label table-filter>{{ view.labels.get(field) ?? field }}
+          <select [name]="field" [attr.name]="field" [(ngModel)]="filters.values[field]" [ngModelOptions]="{standalone: true}">
+            <option value="">Tous</option>
+            @for (value of view.options.values[field] ?? []; track value) {
+              <option [value]="value">{{ value }}</option>
+            }
+          </select>
+        </label>
+      }
+      <label table-filter>Supprimé
+        <select name="deleted" [ngModel]="filters.dateKind === 'deleted' ? 'true' : filters.deleted"
+          (ngModelChange)="filters.deleted = $event" [disabled]="filters.dateKind === 'deleted'"
+          [ngModelOptions]="{standalone: true}">
+          <option value="">Tous</option>
+          <option value="false">Non</option>
+          <option value="true">Oui</option>
+        </select>
+      </label>
+      <fieldset table-filter class="period">
+        <legend>Période</legend>
+        <div class="period-fields">
+          <label>Événement
+            <select name="dateKind" [ngModel]="filters.dateKind" (ngModelChange)="changeDateKind($event)"
+              [ngModelOptions]="{standalone: true}">
+              <option value="">Toutes les dates</option>
+              <option value="created" [disabled]="!view.definition.created_field">Créé{{ view.definition.created_field ? '' : ' — date non fournie' }}</option>
+              <option value="updated" [disabled]="!view.definition.updated_field">Mis à jour{{ view.definition.updated_field ? '' : ' — date non fournie' }}</option>
+              <option value="deleted">Supprimé</option>
+            </select>
+          </label>
+          <label>Du
+            <input name="dateFrom" type="datetime-local" step="1" [disabled]="!filters.dateKind"
+              [(ngModel)]="filters.dateFrom" [ngModelOptions]="{standalone: true}" aria-describedby="period-help">
+          </label>
+          <label>Au (inclus)
+            <input name="dateTo" type="datetime-local" step="1" [disabled]="!filters.dateKind"
+              [(ngModel)]="filters.dateTo" [ngModelOptions]="{standalone: true}" aria-describedby="period-help">
+          </label>
+        </div>
+        <div class="period-shortcuts">
+          <span id="period-help">Heure locale : {{ timeZone }} · Une borne peut rester vide.</span>
+          <div role="group" aria-label="Périodes récentes">
+            <button mat-button type="button" [disabled]="!filters.dateKind" (click)="recentPeriod(1)">24 h</button>
+            <button mat-button type="button" [disabled]="!filters.dateKind" (click)="recentPeriod(7)">7 jours</button>
+            <button mat-button type="button" [disabled]="!filters.dateKind" (click)="recentPeriod(30)">30 jours</button>
+            <button mat-button type="button" (click)="changeDateKind('')">Effacer la période</button>
+          </div>
+        </div>
+        @if (filters.dateKind === 'deleted') {
+          <p class="period-note">Objets supprimés uniquement. Date source si disponible, sinon premier constat par OAP.
+            Les anciennes suppressions sans date sont exclues lorsqu’une borne est renseignée.</p>
+        }
+      </fieldset>
+      <div table-status>
+        @if (filterError()) { <p class="error" role="alert">{{ filterError() }}</p> }
+        @if (loading()) { <p role="status">Chargement des objets…</p> }
+        @else if (empty()) {
+          <div class="empty-state" role="status">
+            <p>{{ emptyMessage() || 'Aucun objet trouvé.' }}</p>
+            <button mat-button type="button" (click)="emptyHelp.set(!emptyHelp())"
+              [attr.aria-expanded]="emptyHelp()" aria-controls="empty-help">Pourquoi cette page est vide ?</button>
+            @if (emptyHelp()) {
+              <div id="empty-help" class="empty-help" role="dialog" aria-label="Explication des états vides">
+                <p>Plusieurs cas peuvent expliquer l’absence d’objets :</p>
+                <ul>
+                  <li><strong>Collecte active, inventaire vide</strong> : la source ne renvoie plus aucun objet de ce type.</li>
+                  <li><strong>Filtres appliqués</strong> : aucun objet ne correspond aux critères en cours (instance, période, valeurs).</li>
+                  <li><strong>Import suspendu</strong> : ce type n’est plus collecté ; il n’y a aucun objet en base.</li>
+                  <li><strong>Jamais collecté</strong> : aucun import n’a encore été exécuté pour ce type.</li>
+                </ul>
+                <button mat-button type="button" (click)="emptyHelp.set(false)">Fermer</button>
+              </div>
+            }
+          </div>
+        }
+        @if (error()) {
+          <div class="error" role="alert">
+            {{ error() }}
+            <button mat-button type="button" (click)="retry()">Réessayer</button>
+          </div>
+        }
+      </div>
+    </app-inventory-table>
+  }
+</main>
+</app-layout>

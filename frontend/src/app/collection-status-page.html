@@ -1,0 +1,34 @@
+<app-layout [tenant]="model()?.name ?? 'OAP'">
+<main>
+  <a routerLink="/admin/integrations">← Intégrations</a>
+  <h1>États des collectes · {{ model()?.name }}</h1>
+  <p>Dernier passage, publication et alertes par instance du modèle.
+    <button mat-button type="button" (click)="refresh()" [disabled]="loading()">Actualiser</button>
+  </p>
+  @if (error()) { <p class="message error" role="alert">{{ error() }}</p> }
+  @if (loading()) { <p role="status">Chargement des états des collectes…</p> }
+  @if (rows().length) {
+    <div class="table-wrap"><table>
+      <thead><tr><th>Instance</th><th>Imports</th><th>Alertes</th><th>Dernier passage</th><th>Publié le</th><th></th></tr></thead>
+      <tbody>
+        @for (item of rows(); track item.row.account_key) {
+          <tr>
+            <td>{{ item.row.name }}</td>
+            <td>{{ activeCount(item.status) }} actif(s) · {{ suspendedCount(item.status) }} suspendu(s)</td>
+            <td>{{ alertCount(item.status) }}</td>
+            <td>
+              @if (lastRun(item.status); as run) {
+                {{ run.label }} · {{ run.at | date:'dd/MM/yyyy HH:mm' }}
+              } @else { — }
+            </td>
+            <td>{{ lastPublished(item.status) ? (lastPublished(item.status) | date:'dd/MM/yyyy HH:mm') : '—' }}</td>
+            <td><a [routerLink]="['/admin/integrations', model()?.id]">Détail par import</a></td>
+          </tr>
+        }
+      </tbody>
+    </table></div>
+  } @else if (!loading() && !error()) {
+    <p>Aucune instance pour cette intégration.</p>
+  }
+</main>
+</app-layout>

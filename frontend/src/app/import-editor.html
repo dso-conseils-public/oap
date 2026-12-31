@@ -1,0 +1,142 @@
+<section class="editor">
+  <h2>{{ heading() }}</h2>
+  @if (pending(); as p) {
+    <div class="recap" role="dialog" aria-modal="true" aria-labelledby="recap-heading">
+      <h3 id="recap-heading">Confirmer l’enregistrement</h3>
+      <p>Vérifiez la configuration avant de l’enregistrer :</p>
+      <dl class="recap-list">
+        <div><dt>Nom de l’objet</dt><dd>{{ p.name }}</dd></div>
+        <div><dt>Méthode + endpoint</dt><dd>{{ p.method }} {{ p.path }}</dd></div>
+        <div><dt>Fréquence (cron UTC)</dt><dd>{{ p.schedule }}</dd></div>
+        <div><dt>Type d’objet stocké</dt><dd>{{ p.object_type }}{{ p.custom_object_type ? ' (type personnalisé)' : '' }}</dd></div>
+        <div><dt>Pagination</dt><dd>{{ p.pagination }}</dd></div>
+        <div><dt>Chemin de la liste</dt><dd>{{ p.items_path || '(racine de la réponse)' }}</dd></div>
+        <div><dt>Champ identifiant</dt><dd>{{ p.id_field || '(non défini)' }}</dd></div>
+        <div><dt>Champ de version</dt><dd>{{ p.version_field || '(aucun)' }}</dd></div>
+        <div><dt>Variantes</dt><dd>{{ p.variants.length }} déclarée(s)</dd></div>
+        <div><dt>Détail / parents / mise à jour</dt><dd>
+          {{ p.detail ? 'détail configuré' : 'pas de détail' }} ·
+          {{ p.parent ? 'parents configurés' : 'pas de parents' }} ·
+          {{ p.update ? 'mise à jour configurée' : 'pas de mise à jour' }}
+        </dd></div>
+        <div><dt>Pré / post-traitements</dt><dd>{{ p.pre_process.length }} / {{ p.post_process.length }}</dd></div>
+      </dl>
+      @if (serverError()) { <p class="message error" role="alert">{{ serverError() }}</p> }
+      <div class="form-actions">
+        <button mat-flat-button class="primary-action" type="button" [disabled]="saving()" (click)="confirmSave()">
+          {{ saving() ? 'Enregistrement…' : 'Confirmer et enregistrer' }}
+        </button>
+        <button mat-button type="button" [disabled]="saving()" (click)="backToForm()">Revenir au formulaire</button>
+      </div>
+    </div>
+  } @else {
+  <form #importForm="ngForm" (ngSubmit)="submit()">
+    <label>Nom de l’objet
+      <input name="name" [(ngModel)]="form.name" maxlength="120" required>
+    </label>
+    <label>Méthode
+      <select name="method" [(ngModel)]="form.method">
+        @for (method of methods; track method) { <option [value]="method">{{ method }}</option> }
+      </select>
+    </label>
+    <label>Endpoint relatif
+      <input name="path" [(ngModel)]="form.path" maxlength="2048" placeholder="/api/objets" required>
+      <span class="optional">Saisissez le chemin de l’API ; l’adresse du serveur est définie dans chaque instance.</span>
+    </label>
+    <label>Fréquence cron en UTC
+      <input name="schedule" [(ngModel)]="form.schedule" maxlength="120" required>
+      <span class="optional">Cinq champs : par exemple */5 * * * * pour toutes les cinq minutes.</span>
+    </label>
+    <label>Chemin de la liste dans la réponse
+      <input name="items_path" [(ngModel)]="form.items_path" maxlength="240" placeholder="content">
+      <span class="optional">Par exemple content, ou laisser vide si la réponse est une liste.</span>
+    </label>
+    <label>Champ identifiant de l’objet
+      <input name="id_field" [(ngModel)]="form.id_field" maxlength="240" placeholder="id">
+    </label>
+    <label>Type d’objet stocké
+      <input name="object_type" [(ngModel)]="form.object_type" maxlength="120" placeholder="deployment">
+    </label>
+    <label class="checkbox-field">
+      <input type="checkbox" name="custom_object_type" [(ngModel)]="form.custom_object_type">
+      Nouveau type de réception personnalisé
+    </label>
+    @if (form.custom_object_type) {
+      <p class="optional">Disponible pour vRA et les packages compatibles. GET complet uniquement,
+        avec identifiant et type unique en minuscules.
+        Sans détail ni pré/post-traitement : les documents sont conservés sans transformation
+        dans la table de l’intégration. Les objets absents ne sont pas supprimés.
+        Leur affichage et leurs relations ne sont pas créés automatiquement.</p>
+    }
+    <label>Champ de date de mise à jour
+      <input name="version_field" [(ngModel)]="form.version_field" maxlength="240" placeholder="lastUpdatedAt">
+      <span class="optional">Facultatif. Sans ce champ, la dernière version reçue remplace la précédente.</span>
+    </label>
+    <label>Pagination
+      <select name="pagination" [(ngModel)]="form.pagination">
+        <option value="none">Aucune</option>
+        <option value="page_size">page / size</option>
+        <option value="top_skip">$top / $skip (IaaS)</option>
+        <option value="start_index">startIndex / maxResult (vRO)</option>
+      </select>
+    </label>
+    @if (form.pagination === 'top_skip' || form.pagination === 'start_index') {
+      <label class="checkbox-field">
+        <input type="checkbox" name="count_parameter" [(ngModel)]="form.count_parameter">
+        Envoyer le paramètre de comptage ($count ou queryCount)
+      </label>
+    }
+    @if (form.pagination === 'none') {
+      <label class="checkbox-field">
+        <input type="checkbox" name="require_total" [(ngModel)]="form.require_total">
+        Vérifier que le champ total correspond à la liste reçue
+      </label>
+    }
+    @if (form.pagination !== 'none') {
+      <label class="checkbox-field">
+        <input type="checkbox" name="verify_first_page" [(ngModel)]="form.verify_first_page">
+        Relire la première page et vérifier son ordre et ses totaux
+      </label>
+    }
+    <label>Variantes (JSON)
+      <textarea name="variants" [(ngModel)]="variantsJson" rows="4"></textarea>
+    </label>
+    <label>Détail par objet (JSON, ou null)
+      <textarea name="detail" [(ngModel)]="detailJson" rows="4"></textarea>
+      <span class="optional">Le chemin du détail utilise le paramètre &#123;id&#125;.</span>
+    </label>
+    <label>Source des parents (JSON, ou null)
+      <textarea name="parent" [(ngModel)]="parentJson" rows="6"></textarea>
+      <span class="optional">Déclare la liste des parents ; l’endpoint de l’import utilise &#123;parent_id&#125;
+        ou un champ du parent avec &#123;parent.champ&#125;. Options : where (filtre des parents), detail,
+        link_field (copie l’id du parent dans l’objet), child_document (un seul document par parent),
+        skip_missing_child (parent sans document ignoré et compté).</span>
+    </label>
+    <label>Processus de mise à jour (JSON, ou null)
+      <textarea name="update" [(ngModel)]="updateJson" rows="8"></textarea>
+      <span class="optional">time_windows utilise deux fenêtres de dates ; ordered parcourt une liste triée.
+        Sans stratégie ni delta parent, la collecte est complète. mock_only indique un processus vérifié seulement
+        sur le simulateur ; source_verified affirme que le contrat de la source a été vérifié, y compris les mutations
+        et la pagination. Un test sur le mock ne suffit pas à qualifier un vRA réel. La qualification est
+        informative : OAP exécute le processus quelle que soit sa valeur.</span>
+    </label>
+    <label class="checkbox-field">
+      <input type="checkbox" name="parent_delta" [(ngModel)]="form.parent_delta">
+      Collecter les enfants à partir des changements des parents (nécessite une source des parents).
+    </label>
+    <label>Post-traitements enregistrés, séparés par des virgules
+      <input name="post_process" [(ngModel)]="processorsText">
+    </label>
+    <label>Pré-traitements enregistrés, séparés par des virgules
+      <input name="pre_process" [(ngModel)]="preProcessorsText">
+    </label>
+    @if (error() || serverError()) { <p class="message error" role="alert">{{ error() || serverError() }}</p> }
+    <div class="form-actions">
+      <button mat-flat-button class="primary-action" type="submit" [disabled]="importForm.invalid || saving()">
+        {{ saving() ? 'Enregistrement…' : 'Enregistrer' }}
+      </button>
+      <button mat-button type="button" (click)="cancelled.emit()" [disabled]="saving()">Annuler</button>
+    </div>
+  </form>
+  }
+</section>

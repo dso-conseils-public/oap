@@ -1,0 +1,121 @@
+<app-layout>
+  <main>
+    <a class="back-link" routerLink="/admin/integrations">← Intégrations</a>
+    <h1>Appels vers les sources</h1>
+    <p>Requêtes HTTP envoyées par OAP aux intégrations (vRA, vRO, LCM), comptées par heure.
+      Seuls la méthode, le chemin sans identifiant et le code retour sont conservés.</p>
+
+    <div class="toolbar">
+      <div class="collection-tabs" role="group" aria-label="Période">
+        @for (period of periods; track period.hours) {
+          <button mat-button type="button" [attr.aria-pressed]="hours() === period.hours"
+            [disabled]="loading()" (click)="setPeriod(period.hours)">{{ period.label }}</button>
+        }
+      </div>
+      <label class="host-filter">Source
+        <select [ngModel]="integration()" (ngModelChange)="setIntegration($event)" [disabled]="loading()">
+          <option value="">Toutes les sources</option>
+          @for (item of report()?.integrations ?? []; track item) {
+            <option [value]="item">{{ item }}</option>
+          }
+        </select>
+      </label>
+      <button mat-button type="button" [disabled]="loading()" (click)="load()">Actualiser</button>
+      @if (report(); as current) {
+        <small>Mis à jour à {{ current.generated_at | date:'HH:mm:ss' }}</small>
+      }
+    </div>
+
+    @if (error()) { <p class="message error" role="alert">{{ error() }}</p> }
+    @if (loading() && !report()) { <p role="status">Chargement des appels…</p> }
+
+    @if (report(); as current) {
+      <section class="cards" aria-label="Totaux de la période">
+        <div class="card"><span>Appels</span><strong>{{ number(current.total.calls) }}</strong></div>
+        <div class="card" [class.card-error]="current.total.errors">
+          <span>Erreurs</span><strong>{{ number(current.total.errors) }}</strong>
+          <small>{{ errorRate(current.total) }}</small>
+        </div>
+        <div class="card"><span>Durée moyenne</span><strong>{{ average(current.total) }}</strong></div>
+        <div class="card"><span>Volume reçu</span><strong>{{ bytes(current.total.response_bytes) }}</strong></div>
+      </section>
+
+      @if (!current.total.calls) {
+        <section class="empty-state"><h2>Aucun appel enregistré</h2>
+          <p>Aucune requête vers une source sur cette période{{ integration() ? ' pour ' + integration() : '' }}.</p></section>
+      } @else {
+        <section class="panel" aria-label="Évolution">
+          <h2>Évolution {{ current.bucket === 'day' ? 'par jour' : 'par heure' }} (UTC)</h2>
+          <div class="timeline" role="img" [attr.aria-label]="'Appels ' + (current.bucket === 'day' ? 'par jour' : 'par heure')">
+            @for (bar of timeline(); track bar.start.getTime()) {
+              <div class="bar" [title]="(bar.start | date:(current.bucket === 'day' ? 'dd/MM' : 'dd/MM HH:00')) + ' : ' + bar.calls + ' appel(s), ' + bar.errors + ' erreur(s)'">
+                <span class="fill" [style.height.%]="bar.height"><span class="fill-error" [style.height.%]="bar.height ? (bar.errorHeight / bar.height) * 100 : 0"></span></span>
+                <small>{{ bar.start | date:(current.bucket === 'day' ? 'dd/MM' : 'HH') }}</small>
+              </div>
+            }
+          </div>
+        </section>
+
+        <section class="panel" aria-label="Par service">
+          <h2>Par service</h2>
+          @for (row of services(); track row.name) {
+            <div class="service-row"><span>{{ row.name }}</span>
+              <span class="meter"><span [style.width.%]="row.width"></span></span>
+              <strong>{{ number(row.calls) }}</strong></div>
+          }
+        </section>
+
+        <section class="panel" aria-label="Par endpoint">
+          <h2>Par type de requête</h2>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Méthode</th><th>Endpoint</th><th>Origine</th><th class="numeric">Appels</th>
+              <th>Codes retour</th><th class="numeric">Durée moy.</th><th class="numeric">Volume</th></tr></thead>
+            <tbody>
+              @for (item of current.endpoints; track item.integration + item.method + item.endpoint + item.origin) {
+                <tr>
+                  <td><code>{{ item.method }}</code></td>
+                  <td class="endpoint"><code class="nowrap">{{ item.endpoint }}</code><br><small>{{ item.integration || item.host }}</small></td>
+                  <td class="nowrap">{{ item.origin }}</td>
+                  <td class="numeric"><strong>{{ number(item.calls) }}</strong>
+                    <span class="meter"><span [style.width.%]="(item.calls / maxEndpointCalls()) * 100"></span></span></td>
+                  <td>@for (status of statuses(item.statuses); track status.name) {
+                    <span class="status" [class.status-error]="status.name !== '2xx' && status.name !== '3xx'">{{ status.name }} : {{ number(status.calls) }}</span>
+                  }</td>
+                  <td class="numeric">{{ average(item) }}</td>
+                  <td class="numeric">{{ bytes(item.response_bytes) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        </section>
+
+        <section class="panel" aria-label="Par import de collecte">
+          <h2>Par import de collecte</h2>
+          @if (current.imports.length) {
+            <div class="table-wrap"><table>
+              <thead><tr><th>Instance</th><th>Import</th><th class="numeric">Appels</th><th class="numeric">Erreurs</th>
+                <th class="numeric">Durée moy.</th><th class="numeric">Volume</th></tr></thead>
+              <tbody>
+                @for (item of current.imports; track item.instance_id + item.import_key) {
+                  <tr>
+                    <td>{{ item.instance_name ?? item.instance_id }}</td>
+                    <td class="endpoint">{{ item.import_name ?? 'Import supprimé ou modifié' }}
+                      @if (item.path) { <br><small><code>{{ item.path }}</code></small> }</td>
+                    <td class="numeric"><strong>{{ number(item.calls) }}</strong></td>
+                    <td class="numeric" [class.error-text]="item.errors">{{ number(item.errors) }}</td>
+                    <td class="numeric">{{ average(item) }}</td>
+                    <td class="numeric">{{ bytes(item.response_bytes) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table></div>
+          } @else {
+            <p>Aucun appel de collecte sur cette période.</p>
+          }
+        </section>
+      }
+      <p class="migration-note">Export Prometheus / Grafana : <code>GET /metrics</code> avec l’en-tête
+        <code>Authorization: Bearer …</code>, actif lorsque la variable <code>OAP_METRICS_TOKEN</code> est définie.</p>
+    }
+  </main>
+</app-layout>

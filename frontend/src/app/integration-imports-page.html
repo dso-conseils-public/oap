@@ -1,0 +1,12 @@
+<app-layout>
+  <main>
+    <a class="back-link" [routerLink]="['/admin/integrations', modelId]">← Instances {{ modelId }}</a>
+    <div class="page-heading">
+      <div>
+        <h1>Imports de l’intégration {{ modelId }}</h1>
+        <p>Chaque instance a sa propre liste d’imports.</p>
+      </div>
+    </div>
+    <app-instance-imports />
+  </main>
+</app-layout>

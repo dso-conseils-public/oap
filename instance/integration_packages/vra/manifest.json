@@ -1,0 +1,735 @@
+{
+  "manifest_version": 1,
+  "id": "vra",
+  "version": "0.9.0",
+  "package_api": 1,
+  "supports_custom_imports": true,
+  "name": "VMware Aria Automation",
+  "icon": "vRA",
+  "description": "Gérer les connexions vRA",
+  "instance_fields": [
+    {"name": "server", "label": "URL ou nom d’hôte", "type": "text", "hint": "Un nom d’hôte seul utilise HTTPS. Pour le mock local : 127.0.0.1:8080."},
+    {"name": "user_name", "label": "Nom d’utilisateur", "type": "text"},
+    {"name": "password", "label": "Mot de passe du compte vRA", "type": "password", "hint": "Saisissez le mot de passe pour vérifier la connexion."}
+  ],
+  "default_imports": [
+    {"name": "Déploiements", "state": "active", "method": "GET", "path": "/deployment/api/deployments?expand=resources&expand=project&expand=blueprint&expand=lastRequest&expand=inprogressRequests", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id", "object_type": "deployment", "version_field": "lastUpdatedAt", "pagination": "page_size", "variants": [{"name": "active", "query": {}, "deleted": false}, {"name": "deleted", "query": {"deleted": "true"}, "deleted": true}], "update": {"strategy": "time_windows", "qualification": "source_verified", "created": {"source_field": "createdAt", "query_parameter": "createdAt"}, "modified": {"source_field": "lastUpdatedAt", "query_parameter": "lastUpdatedAt"}, "max_window_seconds": 3600, "overlap_seconds": 3600, "settle_seconds": 0, "max_gap_seconds": 604800, "max_requests": 1000, "max_run_seconds": 120, "max_objects": 50000, "dependents": ["resource", "request"]}, "post_process": ["vra_mark_deleted_resources"]},
+    {"name": "Ressources", "state": "active", "method": "GET", "path": "/deployment/api/resources?expand=project&expand=deployment&expand=currentRequest&expand=inprogressRequests", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id", "object_type": "resource", "version_field": "createdAt", "pagination": "page_size", "verify_first_page": true, "update": {"strategy": "ordered", "qualification": "source_verified", "date": {"source_field": "createdAt", "query_parameter": "sort"}, "max_window_seconds": 3600, "overlap_seconds": 3600, "settle_seconds": 0, "max_gap_seconds": 604800, "max_requests": 1000, "max_run_seconds": 120, "max_objects": 50000}, "post_process": ["vra_mark_deleted_resources"]},
+    {"name": "Ressources manquantes", "state": "active", "method": "GET", "path": "/deployment/api/resources?syncStatus=MISSING", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id"},
+    {"name": "Projets", "state": "suspended", "method": "GET", "path": "/iaas/api/projects", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id", "object_type": "project", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Tags", "state": "suspended", "method": "GET", "path": "/iaas/api/tags", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id", "object_type": "tag", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Blueprints", "state": "excluded", "method": "GET", "path": "/blueprint/api/blueprints", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id", "object_type": "blueprint", "pagination": "page_size", "version_field": "updatedAt", "update": {"strategy": "ordered", "qualification": "source_verified", "date": {"source_field": "updatedAt", "query_parameter": "sort"}, "max_window_seconds": 3600, "overlap_seconds": 3600, "settle_seconds": 0, "max_gap_seconds": 604800, "max_requests": 1000, "max_run_seconds": 120, "max_objects": 50000}, "detail": {"path": "/blueprint/api/blueprints/{id}"}},
+    {"name": "Éléments du catalogue", "state": "excluded", "method": "GET", "path": "/catalog/api/items", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id", "object_type": "catalog_item", "pagination": "page_size", "version_field": "lastUpdatedAt", "update": {"strategy": "ordered", "qualification": "source_verified", "date": {"source_field": "lastUpdatedAt", "query_parameter": "sort"}, "max_window_seconds": 3600, "overlap_seconds": 3600, "settle_seconds": 0, "max_gap_seconds": 604800, "max_requests": 1000, "max_run_seconds": 120, "max_objects": 50000}, "detail": {"path": "/catalog/api/items/{id}"}},
+    {"name": "Requests", "state": "active", "method": "GET", "path": "/deployment/api/deployments/{parent_id}/requests", "schedule": "*/5 * * * *", "items_path": "content", "id_field": "id", "object_type": "request", "pagination": "page_size", "version_field": "updatedAt", "parent_delta": true, "parent": {"path": "/deployment/api/deployments", "items_path": "content", "id_field": "id", "pagination": "page_size", "field": "deploymentId", "variants": [{"name": "active", "query": {}}, {"name": "deleted", "query": {"deleted": "true"}}]}},
+    {"name": "Workflows", "state": "active", "method": "GET", "path": "/vco/api/workflows", "schedule": "*/5 * * * *", "items_path": "link", "id_field": "id", "object_type": "workflow", "pagination": "none", "require_total": true, "pre_process": ["vra_vro_attributes"], "detail": {"path": "/vco/api/workflows/{id}/content"}},
+    {"name": "Sources du catalogue", "state": "excluded", "method": "GET", "path": "/catalog/api/admin/sources", "schedule": "3 * * * *", "items_path": "content", "id_field": "id", "object_type": "catalog_source", "pagination": "top_skip"},
+    {"name": "Partages du catalogue", "state": "excluded", "method": "GET", "path": "/catalog/api/admin/entitlements?projectId={parent_id}", "schedule": "6 * * * *", "items_path": "", "id_field": "id", "object_type": "entitlement", "parent": {"path": "/iaas/api/projects", "items_path": "content", "id_field": "id", "pagination": "top_skip", "count_parameter": false, "field": "projectId"}},
+    {"name": "Groupes de propriétés", "state": "excluded", "method": "GET", "path": "/properties/api/property-groups?apiVersion=2019-09-12", "schedule": "9 * * * *", "items_path": "content", "id_field": "id", "object_type": "property_group", "pagination": "top_skip"},
+    {"name": "Types de ressources Blueprint", "state": "excluded", "method": "GET", "path": "/blueprint/api/resource-types?apiVersion=2019-09-12", "schedule": "12 * * * *", "items_path": "content", "id_field": "id", "object_type": "blueprint_resource_type", "pagination": "top_skip"},
+    {"name": "Versions Terraform", "state": "excluded", "method": "GET", "path": "/blueprint/api/blueprint-integrations/terraform/versions?apiVersion=2019-09-12", "schedule": "15 * * * *", "items_path": "content", "id_field": "id", "object_type": "terraform_version", "pagination": "top_skip"},
+    {"name": "Requêtes de blueprint", "state": "excluded", "method": "GET", "path": "/blueprint/api/blueprint-requests?apiVersion=2019-09-12&sort=createdAt,desc", "schedule": "1-59/15 * * * *", "items_path": "content", "id_field": "id", "object_type": "blueprint_request", "pagination": "page_size"},
+    {"name": "Types de ressources de déploiement", "state": "active", "method": "GET", "path": "/deployment/api/resource-types", "schedule": "18 * * * *", "items_path": "content", "id_field": "id", "object_type": "deployment_resource_type", "pagination": "top_skip"},
+    {"name": "Politiques", "state": "excluded", "method": "GET", "path": "/policy/api/policies?computeStats=true", "schedule": "21 * * * *", "items_path": "content", "id_field": "id", "object_type": "policy", "pagination": "page_size", "detail": {"path": "/policy/api/policies/{id}"}},
+    {"name": "Abonnements", "state": "excluded", "method": "GET", "path": "/event-broker/api/subscriptions", "schedule": "24 * * * *", "items_path": "content", "id_field": "id", "object_type": "subscription", "pagination": "top_skip"},
+    {"name": "Topics d’événements", "state": "excluded", "method": "GET", "path": "/event-broker/api/topics", "schedule": "27 * * * *", "items_path": "content", "id_field": "id", "object_type": "event_topic", "pagination": "top_skip"},
+    {"name": "Types de ressources personnalisés", "state": "excluded", "method": "GET", "path": "/form-service/api/custom/resource-types", "schedule": "30 * * * *", "items_path": "content", "id_field": "id", "object_type": "custom_resource_type", "pagination": "page_size"},
+    {"name": "Actions personnalisées", "state": "excluded", "method": "GET", "path": "/form-service/api/custom/resource-actions", "schedule": "33 * * * *", "items_path": "content", "id_field": "id", "object_type": "custom_resource_action", "pagination": "page_size"},
+    {"name": "Actions vRO", "state": "active", "method": "GET", "path": "/vco/api/actions", "schedule": "36 * * * *", "items_path": "link", "id_field": "id", "object_type": "vro_action", "pagination": "none", "require_total": true, "pre_process": ["vra_vro_attributes"], "detail": {"path": "/vco/api/actions/{id}"}},
+    {"name": "Catégories vRO", "state": "active", "method": "GET", "path": "/vco/api/categories", "schedule": "39 * * * *", "items_path": "link", "id_field": "id", "object_type": "vro_category", "pagination": "none", "require_total": true, "pre_process": ["vra_vro_attributes"], "detail": {"path": "/vco/api/categories/{id}"}},
+    {"name": "Éléments de configuration vRO", "state": "active", "method": "GET", "path": "/vco/api/configurations", "schedule": "42 * * * *", "items_path": "link", "id_field": "id", "object_type": "vro_configuration", "pagination": "none", "require_total": true, "pre_process": ["vra_vro_attributes"], "detail": {"path": "/vco/api/configurations/{id}"}},
+    {"name": "Exécutions de workflows", "state": "active", "method": "GET", "path": "/vco/api/catalog/System/WorkflowToken?sortOrders=-startDate", "schedule": "4-59/15 * * * *", "items_path": "link", "id_field": "id", "object_type": "workflow_execution", "pagination": "none", "require_total": true, "pre_process": ["vra_vro_attributes"]},
+    {"name": "Journaux d’événements IaaS", "state": "suspended", "method": "GET", "path": "/iaas/api/event-logs?apiVersion=2021-07-15", "schedule": "7-59/15 * * * *", "items_path": "content", "id_field": "id", "object_type": "event_log", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Suivi des requêtes IaaS", "state": "suspended", "method": "GET", "path": "/iaas/api/request-tracker?apiVersion=2021-07-15", "schedule": "10-59/15 * * * *", "items_path": "content", "id_field": "id", "object_type": "request_tracker"},
+    {"name": "Comptes cloud", "state": "suspended", "method": "GET", "path": "/iaas/api/cloud-accounts", "schedule": "45 * * * *", "items_path": "content", "id_field": "id", "object_type": "cloud_account", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Régions", "state": "suspended", "method": "GET", "path": "/iaas/api/regions", "schedule": "48 * * * *", "items_path": "content", "id_field": "id", "object_type": "region", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Zones", "state": "suspended", "method": "GET", "path": "/iaas/api/zones", "schedule": "51 * * * *", "items_path": "content", "id_field": "id", "object_type": "zone", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Intégrations", "state": "suspended", "method": "GET", "path": "/iaas/api/integrations?apiVersion=2021-07-15", "schedule": "54 * * * *", "items_path": "content", "id_field": "id", "object_type": "integration", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Profils d’image", "state": "suspended", "method": "GET", "path": "/iaas/api/image-profiles", "schedule": "57 * * * *", "items_path": "content", "id_field": "id", "object_type": "image_profile", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Profils réseau", "state": "suspended", "method": "GET", "path": "/iaas/api/network-profiles", "schedule": "2 * * * *", "items_path": "content", "id_field": "id", "object_type": "network_profile", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Profils de stockage", "state": "suspended", "method": "GET", "path": "/iaas/api/storage-profiles", "schedule": "5 * * * *", "items_path": "content", "id_field": "id", "object_type": "storage_profile", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Profils de gabarit", "state": "suspended", "method": "GET", "path": "/iaas/api/flavor-profiles", "schedule": "8 * * * *", "items_path": "content", "id_field": "id", "object_type": "flavor_profile", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Plages d’adresses IP", "state": "suspended", "method": "GET", "path": "/iaas/api/network-ip-ranges", "schedule": "11 * * * *", "items_path": "content", "id_field": "id", "object_type": "network_ip_range", "pagination": "top_skip", "count_parameter": false, "detail": {"path": "/iaas/api/network-ip-ranges/{id}?apiVersion=2021-07-15"}},
+    {"name": "Domaines réseau", "state": "suspended", "method": "GET", "path": "/iaas/api/network-domains", "schedule": "14 * * * *", "items_path": "content", "id_field": "id", "object_type": "network_domain", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Réseaux", "state": "suspended", "method": "GET", "path": "/iaas/api/networks?apiVersion=2021-07-15", "schedule": "17 * * * *", "items_path": "content", "id_field": "id", "object_type": "network", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Groupes de sécurité", "state": "suspended", "method": "GET", "path": "/iaas/api/security-groups", "schedule": "20 * * * *", "items_path": "content", "id_field": "id", "object_type": "security_group", "pagination": "top_skip", "count_parameter": false},
+    {"name": "Règles de nommage", "state": "suspended", "method": "GET", "path": "/iaas/api/naming?apiVersion=2021-07-15", "schedule": "23 * * * *", "items_path": "content", "id_field": "id", "object_type": "naming", "pagination": "none"},
+    {"name": "Packages vRO", "state": "active", "method": "GET", "path": "/vco/api/packages", "schedule": "26 * * * *", "items_path": "link", "id_field": "id", "object_type": "vro_package", "pagination": "none", "require_total": true, "pre_process": ["vra_vro_href_id"], "detail": {"path": "/vco/api/packages/{id}", "id_field": "name"}},
+    {"name": "Ressources vRO", "state": "active", "method": "GET", "path": "/vco/api/resources", "schedule": "29 * * * *", "items_path": "link", "id_field": "id", "object_type": "vro_resource", "pagination": "none", "require_total": true, "pre_process": ["vra_vro_href_id"], "detail": {"path": "/vco/api/resources/{id}", "accept": "application/vnd.o11n.resource.metadata+json"}},
+    {"name": "Tâches planifiées vRO", "state": "active", "method": "GET", "path": "/vco/api/tasks", "schedule": "32 * * * *", "items_path": "relations.link", "id_field": "id", "object_type": "vro_task", "pagination": "none", "pre_process": ["vra_vro_href_id"], "detail": {"path": "/vco/api/tasks/{id}"}},
+    {"name": "Statistiques d’exécution des workflows", "state": "active", "method": "GET", "path": "/vco/api/mgmt/statistics/workflow-execution?sort=totalTime&limit=100000", "schedule": "35 * * * *", "items_path": "statistics", "id_field": "r.id", "object_type": "workflow_statistic", "pagination": "none"},
+    {"name": "Formulaires des workflows du catalogue", "state": "excluded", "method": "GET", "path": "/form-service/api/forms/{parent.formId}?formFormat=JSON", "schedule": "38 * * * *", "items_path": "", "id_field": "id", "object_type": "catalog_form", "pagination": "none", "parent": {"path": "/catalog/api/items", "items_path": "content", "id_field": "id", "pagination": "page_size", "where": {"type.id": "com.vmw.vro.workflow"}, "detail": {"path": "/catalog/api/items/{id}"}, "link_field": "catalogItemId", "child_document": true, "skip_missing_child": true}},
+    {"name": "Formulaires des modèles du catalogue", "state": "excluded", "method": "GET", "path": "/form-service/api/forms/fetchBySourceAndType?sourceType=com.vmw.blueprint&sourceId={parent_id}&formType=requestForm&formFormat=JSON", "schedule": "41 * * * *", "items_path": "", "id_field": "id", "object_type": "catalog_form", "pagination": "none", "parent": {"path": "/catalog/api/items", "items_path": "content", "id_field": "id", "pagination": "page_size", "field": "sourceId", "where": {"type.id": "com.vmw.blueprint"}, "link_field": "catalogItemId", "child_document": true, "skip_missing_child": true}}
+  ],
+  "object_types": [
+    {
+      "id": "deployment",
+      "name": "Déploiements",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"}, {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "status", "type": "string", "label": "Statut"}, {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "lastUpdatedAt", "type": "datetime", "label": "Modifié le"}, {"name": "leaseExpireAt", "type": "datetime", "label": "Expiration"},
+        {"name": "deletedAt", "type": "datetime", "label": "Supprimé le", "source": "lastRequest.updatedAt",
+         "when": {"lastRequest.actionId": "Deployment.Delete", "lastRequest.status": "SUCCESSFUL"}},
+        {"name": "project", "type": "object", "label": "Projet"}, {"name": "blueprint", "type": "object", "label": "Blueprint"},
+        {"name": "resources", "type": "array", "label": "Ressources"}
+      ],
+      "filters": ["status"],
+      "created_field": "createdAt",
+      "updated_field": "lastUpdatedAt",
+      "deleted_field": "deletedAt",
+      "relations": [
+        {"name": "resources", "object_type": "resource", "field": "deployment.id"},
+        {"name": "requests", "object_type": "request", "field": "deploymentId"},
+        {"name": "blueprint_requests", "object_type": "blueprint_request", "field": "deploymentId"},
+        {"name": "request_trackers", "object_type": "request_tracker", "field": "deploymentId"}
+      ]
+    },
+    {
+      "id": "resource",
+      "name": "Ressources",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"}, {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "type", "type": "string", "label": "Type"}, {"name": "syncStatus", "type": "string", "label": "Statut de synchronisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"}, {"name": "project", "type": "object", "label": "Projet"},
+        {"name": "deployment", "type": "object", "label": "Déploiement"}, {"name": "properties", "type": "object", "label": "Propriétés"}
+      ],
+      "filters": ["type", "syncStatus"],
+      "created_field": "createdAt",
+      "required_fields": ["deployment.id"]
+    },
+    {
+      "id": "project", "name": "Projets",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "administrators", "type": "array", "label": "Administrateurs"},
+        {"name": "members", "type": "array", "label": "Membres"},
+        {"name": "viewers", "type": "array", "label": "Lecteurs"},
+        {"name": "supervisors", "type": "array", "label": "Superviseurs"},
+        {"name": "zones", "type": "array", "label": "Zones"},
+        {"name": "constraints", "type": "object", "label": "Contraintes"},
+        {"name": "placementPolicy", "type": "string", "label": "Politique de placement"},
+        {"name": "sharedResources", "type": "boolean", "label": "Ressources partagées"},
+        {"name": "operationTimeout", "type": "number", "label": "Délai d’opération"},
+        {"name": "customProperties", "type": "object", "label": "Propriétés"}
+      ],
+      "relations": [
+        {"name": "deployments", "object_type": "deployment", "field": "project.id"},
+        {"name": "blueprints", "object_type": "blueprint", "field": "projectId"},
+        {"name": "entitlements", "object_type": "entitlement", "field": "projectId"},
+        {"name": "catalog_sources", "object_type": "catalog_source", "field": "projectId"},
+        {"name": "property_groups", "object_type": "property_group", "field": "projectId"},
+        {"name": "policies", "object_type": "policy", "field": "projectId"},
+        {"name": "blueprint_requests", "object_type": "blueprint_request", "field": "projectId"}
+      ]
+    },
+    {
+      "id": "tag", "name": "Tags",
+      "fields": [
+        {"name": "key", "type": "string", "label": "Clé"},
+        {"name": "value", "type": "string", "label": "Valeur"}
+      ],
+      "filters": ["key"]
+    },
+    {
+      "id": "blueprint", "name": "Blueprints",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "projectId", "type": "string", "label": "Projet"},
+        {"name": "status", "type": "string", "label": "Statut"},
+        {"name": "content", "type": "string", "label": "Contenu YAML"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["status"], "created_field": "createdAt", "updated_field": "updatedAt",
+      "relations": [
+        {"name": "deployments", "object_type": "deployment", "field": "blueprint.id"},
+        {"name": "blueprint_requests", "object_type": "blueprint_request", "field": "blueprintId"}
+      ]
+    },
+    {
+      "id": "catalog_item", "name": "Éléments du catalogue",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "type", "type": "object", "label": "Type"},
+        {"name": "externalId", "type": "string", "label": "Identifiant source"},
+        {"name": "formId", "type": "string", "label": "Formulaire"},
+        {"name": "schema", "type": "object", "label": "Schéma"},
+        {"name": "projectIds", "type": "array", "label": "Projets"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "lastUpdatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "created_field": "createdAt", "updated_field": "lastUpdatedAt",
+      "relations": [
+        {"name": "entitlements", "object_type": "entitlement", "field": "definition.id"},
+        {"name": "forms", "object_type": "catalog_form", "field": "catalogItemId"}
+      ]
+    },
+    {
+      "id": "request", "name": "Requests",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "deploymentId", "type": "string", "label": "Déploiement"},
+        {"name": "actionId", "type": "string", "label": "Action"},
+        {"name": "status", "type": "string", "label": "Statut"},
+        {"name": "details", "type": "string", "label": "Détails"},
+        {"name": "inputs", "type": "object", "label": "Entrées"},
+        {"name": "resourceIds", "type": "array", "label": "Ressources"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["status", "actionId"], "created_field": "createdAt", "updated_field": "updatedAt",
+      "required_fields": ["deploymentId"]
+    },
+    {
+      "id": "workflow", "name": "Workflows",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "version", "type": "string", "label": "Version"},
+        {"name": "input", "type": "object", "label": "Entrées"},
+        {"name": "output", "type": "object", "label": "Sorties"},
+        {"name": "attrib", "type": "array", "label": "Attributs"}
+      ],
+      "relations": [
+        {"name": "executions", "object_type": "workflow_execution", "field": "workflowId"},
+        {"name": "subscriptions", "object_type": "subscription", "field": "runnableId"},
+        {"name": "custom_actions", "object_type": "custom_resource_action", "field": "runnableItem.id"},
+        {"name": "scheduled_tasks", "object_type": "vro_task", "field": "workflow.id"},
+        {"name": "catalog_forms", "object_type": "catalog_form", "field": "providerRef"}
+      ]
+    },
+    {
+      "id": "catalog_source", "name": "Sources du catalogue",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "typeId", "type": "string", "label": "Type"},
+        {"name": "projectId", "type": "string", "label": "Projet"},
+        {"name": "global", "type": "boolean", "label": "Globale"},
+        {"name": "itemsFound", "type": "number", "label": "Éléments trouvés"},
+        {"name": "itemsImported", "type": "number", "label": "Éléments importés"},
+        {"name": "lastImportCompletedAt", "type": "datetime", "label": "Dernier import"},
+        {"name": "lastImportErrors", "type": "array", "label": "Erreurs du dernier import"},
+        {"name": "config", "type": "object", "label": "Configuration"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "lastUpdatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["typeId"], "created_field": "createdAt", "updated_field": "lastUpdatedAt",
+      "relations": [{"name": "entitlements", "object_type": "entitlement", "field": "definition.id"}]
+    },
+    {
+      "id": "entitlement", "name": "Partages du catalogue",
+      "fields": [
+        {"name": "projectId", "type": "string", "label": "Projet"},
+        {"name": "contentName", "type": "string", "label": "Contenu partagé", "source": "definition.name"},
+        {"name": "contentType", "type": "string", "label": "Type de contenu", "source": "definition.type"},
+        {"name": "sourceType", "type": "string", "label": "Type de source", "source": "definition.sourceType"},
+        {"name": "definition", "type": "object", "label": "Définition"},
+        {"name": "migrated", "type": "boolean", "label": "Migré"}
+      ],
+      "filters": ["contentType", "sourceType"]
+    },
+    {
+      "id": "property_group", "name": "Groupes de propriétés",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "displayName", "type": "string", "label": "Libellé"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "type", "type": "string", "label": "Type"},
+        {"name": "projectId", "type": "string", "label": "Projet"},
+        {"name": "projectName", "type": "string", "label": "Nom du projet"},
+        {"name": "properties", "type": "object", "label": "Propriétés"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["type"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "blueprint_resource_type", "name": "Types de ressources Blueprint",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "displayName", "type": "string", "label": "Libellé"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "providerId", "type": "string", "label": "Fournisseur"},
+        {"name": "providerName", "type": "string", "label": "Nom du fournisseur"},
+        {"name": "providerVersion", "type": "string", "label": "Version du fournisseur"},
+        {"name": "endpointType", "type": "string", "label": "Type de point de terminaison"},
+        {"name": "composable", "type": "boolean", "label": "Composable"},
+        {"name": "schema", "type": "object", "label": "Schéma"},
+        {"name": "operations", "type": "object", "label": "Opérations"}
+      ],
+      "filters": ["providerId"]
+    },
+    {
+      "id": "terraform_version", "name": "Versions Terraform",
+      "fields": [
+        {"name": "version", "type": "string", "label": "Version"},
+        {"name": "url", "type": "string", "label": "URL"},
+        {"name": "sha256Checksum", "type": "string", "label": "Empreinte SHA-256"},
+        {"name": "enabled", "type": "boolean", "label": "Activée"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "blueprint_request", "name": "Requêtes de blueprint",
+      "fields": [
+        {"name": "deploymentName", "type": "string", "label": "Déploiement"},
+        {"name": "reason", "type": "string", "label": "Motif"},
+        {"name": "status", "type": "string", "label": "Statut"},
+        {"name": "failureMessage", "type": "string", "label": "Message d’échec"},
+        {"name": "blueprintId", "type": "string", "label": "Blueprint"},
+        {"name": "blueprintVersion", "type": "string", "label": "Version du blueprint"},
+        {"name": "projectId", "type": "string", "label": "Projet"},
+        {"name": "projectName", "type": "string", "label": "Nom du projet"},
+        {"name": "deploymentId", "type": "string", "label": "Identifiant du déploiement"},
+        {"name": "simulate", "type": "boolean", "label": "Simulation"},
+        {"name": "plan", "type": "boolean", "label": "Plan"},
+        {"name": "destroy", "type": "boolean", "label": "Destruction"},
+        {"name": "inputs", "type": "object", "label": "Entrées"},
+        {"name": "validationMessages", "type": "array", "label": "Messages de validation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["status", "reason"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "deployment_resource_type", "name": "Types de ressources de déploiement",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "displayName", "type": "string", "label": "Libellé"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "providerId", "type": "string", "label": "Fournisseur"},
+        {"name": "composable", "type": "boolean", "label": "Composable"},
+        {"name": "schema", "type": "object", "label": "Schéma"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["providerId"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "policy", "name": "Politiques",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "typeId", "type": "string", "label": "Type"},
+        {"name": "enforcementType", "type": "string", "label": "Application"},
+        {"name": "projectId", "type": "string", "label": "Projet"},
+        {"name": "scopeCriteria", "type": "object", "label": "Portée"},
+        {"name": "criteria", "type": "object", "label": "Critères"},
+        {"name": "definition", "type": "object", "label": "Définition"},
+        {"name": "statistics", "type": "object", "label": "Statistiques"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "lastUpdatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["typeId", "enforcementType"], "created_field": "createdAt", "updated_field": "lastUpdatedAt"
+    },
+    {
+      "id": "subscription", "name": "Abonnements",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "type", "type": "string", "label": "Type"},
+        {"name": "eventTopicId", "type": "string", "label": "Topic"},
+        {"name": "runnableType", "type": "string", "label": "Type d’exécutable"},
+        {"name": "runnableId", "type": "string", "label": "Exécutable"},
+        {"name": "blocking", "type": "boolean", "label": "Bloquant"},
+        {"name": "disabled", "type": "boolean", "label": "Désactivé"},
+        {"name": "system", "type": "boolean", "label": "Système"},
+        {"name": "priority", "type": "number", "label": "Priorité"},
+        {"name": "timeout", "type": "number", "label": "Délai"},
+        {"name": "criteria", "type": "string", "label": "Condition"},
+        {"name": "constraints", "type": "object", "label": "Contraintes"}
+      ],
+      "filters": ["type", "runnableType", "eventTopicId"]
+    },
+    {
+      "id": "event_topic", "name": "Topics d’événements",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "type", "type": "string", "label": "Type"},
+        {"name": "serviceTypeId", "type": "string", "label": "Service"},
+        {"name": "blockable", "type": "boolean", "label": "Bloquable"},
+        {"name": "schema", "type": "object", "label": "Schéma"}
+      ],
+      "filters": ["type", "serviceTypeId"],
+      "relations": [{"name": "subscriptions", "object_type": "subscription", "field": "eventTopicId"}]
+    },
+    {
+      "id": "custom_resource_type", "name": "Types de ressources personnalisés",
+      "fields": [
+        {"name": "displayName", "type": "string", "label": "Libellé"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "resourceType", "type": "string", "label": "Type de ressource"},
+        {"name": "externalType", "type": "string", "label": "Type externe"},
+        {"name": "status", "type": "string", "label": "Statut"},
+        {"name": "projectId", "type": "string", "label": "Projet"},
+        {"name": "mainActions", "type": "object", "label": "Actions principales"},
+        {"name": "properties", "type": "object", "label": "Propriétés"}
+      ],
+      "filters": ["status"]
+    },
+    {
+      "id": "custom_resource_action", "name": "Actions personnalisées",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "displayName", "type": "string", "label": "Libellé"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "providerName", "type": "string", "label": "Fournisseur"},
+        {"name": "resourceType", "type": "string", "label": "Type de ressource"},
+        {"name": "status", "type": "string", "label": "Statut"},
+        {"name": "runnableItem", "type": "object", "label": "Exécutable"},
+        {"name": "formDefinition", "type": "object", "label": "Formulaire"}
+      ],
+      "filters": ["resourceType", "status", "providerName"]
+    },
+    {
+      "id": "vro_action", "name": "Actions vRO",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "module", "type": "string", "label": "Module"},
+        {"name": "fqn", "type": "string", "label": "Nom complet"},
+        {"name": "version", "type": "string", "label": "Version"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "script", "type": "string", "label": "Script"},
+        {"name": "bundleHasContent", "type": "boolean", "label": "Bundle"},
+        {"name": "runtimeTimeout", "type": "number", "label": "Délai d’exécution"},
+        {"name": "runtimeMemoryLimit", "type": "number", "label": "Limite mémoire"}
+      ],
+      "filters": ["module"]
+    },
+    {
+      "id": "vro_category", "name": "Catégories vRO",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "type", "type": "string", "label": "Type"},
+        {"name": "path", "type": "string", "label": "Chemin"}
+      ],
+      "filters": ["type"]
+    },
+    {
+      "id": "vro_configuration", "name": "Éléments de configuration vRO",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "version", "type": "string", "label": "Version"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "attributes", "type": "array", "label": "Attributs"}
+      ]
+    },
+    {
+      "id": "workflow_execution", "name": "Exécutions de workflows",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Workflow"},
+        {"name": "state", "type": "string", "label": "État"},
+        {"name": "businessState", "type": "string", "label": "État métier"},
+        {"name": "workflowId", "type": "string", "label": "Identifiant du workflow"},
+        {"name": "startedBy", "type": "string", "label": "Lancé par"},
+        {"name": "startDate", "type": "datetime", "label": "Début"},
+        {"name": "endDate", "type": "datetime", "label": "Fin"},
+        {"name": "contentException", "type": "string", "label": "Exception"}
+      ],
+      "filters": ["state"], "created_field": "startDate",
+      "relations": [
+        {"name": "statistics", "object_type": "workflow_statistic", "field": "r.id"}
+      ]
+    },
+    {
+      "id": "event_log", "name": "Journaux d’événements IaaS",
+      "fields": [
+        {"name": "eventLogType", "type": "string", "label": "Type"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "owner", "type": "string", "label": "Propriétaire"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["eventLogType"], "updated_field": "updatedAt"
+    },
+    {
+      "id": "request_tracker", "name": "Suivi des requêtes IaaS",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "status", "type": "string", "label": "Statut"},
+        {"name": "progress", "type": "number", "label": "Progression"},
+        {"name": "message", "type": "string", "label": "Message"},
+        {"name": "deploymentId", "type": "string", "label": "Déploiement"},
+        {"name": "resources", "type": "array", "label": "Ressources"}
+      ],
+      "filters": ["status"]
+    },
+    {
+      "id": "cloud_account", "name": "Comptes cloud",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "cloudAccountType", "type": "string", "label": "Type"},
+        {"name": "healthy", "type": "boolean", "label": "Opérationnel"},
+        {"name": "enabledRegions", "type": "array", "label": "Régions activées"},
+        {"name": "cloudAccountProperties", "type": "object", "label": "Paramètres"},
+        {"name": "customProperties", "type": "object", "label": "Propriétés"},
+        {"name": "tags", "type": "array", "label": "Tags"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["cloudAccountType"], "created_field": "createdAt", "updated_field": "updatedAt",
+      "relations": [
+        {"name": "regions", "object_type": "region", "field": "cloudAccountId"},
+        {"name": "zones", "object_type": "zone", "field": "cloudAccountId"},
+        {"name": "image_profiles", "object_type": "image_profile", "field": "cloudAccountId"},
+        {"name": "network_profiles", "object_type": "network_profile", "field": "cloudAccountId"},
+        {"name": "storage_profiles", "object_type": "storage_profile", "field": "cloudAccountId"},
+        {"name": "flavor_profiles", "object_type": "flavor_profile", "field": "cloudAccountId"}
+      ]
+    },
+    {
+      "id": "region", "name": "Régions",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountId", "type": "string", "label": "Compte cloud"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["externalRegionId"], "updated_field": "updatedAt"
+    },
+    {
+      "id": "zone", "name": "Zones",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountId", "type": "string", "label": "Compte cloud"},
+        {"name": "placementPolicy", "type": "string", "label": "Politique de placement"},
+        {"name": "tags", "type": "array", "label": "Tags"},
+        {"name": "tagsToMatch", "type": "array", "label": "Tags de sélection"},
+        {"name": "customProperties", "type": "object", "label": "Propriétés"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["placementPolicy"], "updated_field": "updatedAt"
+    },
+    {
+      "id": "integration", "name": "Intégrations",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "integrationType", "type": "string", "label": "Type"},
+        {"name": "integrationProperties", "type": "object", "label": "Paramètres"},
+        {"name": "customProperties", "type": "object", "label": "Propriétés"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["integrationType"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "image_profile", "name": "Profils d’image",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountId", "type": "string", "label": "Compte cloud"},
+        {"name": "imageMappings", "type": "object", "label": "Images"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["externalRegionId"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "network_profile", "name": "Profils réseau",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountId", "type": "string", "label": "Compte cloud"},
+        {"name": "isolationType", "type": "string", "label": "Isolation"},
+        {"name": "customProperties", "type": "object", "label": "Propriétés"},
+        {"name": "tags", "type": "array", "label": "Tags"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["isolationType"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "storage_profile", "name": "Profils de stockage",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountId", "type": "string", "label": "Compte cloud"},
+        {"name": "defaultItem", "type": "boolean", "label": "Par défaut"},
+        {"name": "priority", "type": "number", "label": "Priorité"},
+        {"name": "storageFilterType", "type": "string", "label": "Sélection"},
+        {"name": "diskProperties", "type": "object", "label": "Propriétés des disques"},
+        {"name": "tags", "type": "array", "label": "Tags"},
+        {"name": "tagsToMatch", "type": "array", "label": "Tags de sélection"},
+        {"name": "computeHostId", "type": "string", "label": "Hôte de calcul"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["storageFilterType"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "flavor_profile", "name": "Profils de gabarit",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountId", "type": "string", "label": "Compte cloud"},
+        {"name": "flavorMappings", "type": "object", "label": "Gabarits"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["externalRegionId"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "network_ip_range", "name": "Plages d’adresses IP",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "ipVersion", "type": "string", "label": "Version IP"},
+        {"name": "startIPAddress", "type": "string", "label": "Première adresse"},
+        {"name": "endIPAddress", "type": "string", "label": "Dernière adresse"},
+        {"name": "totalNumberOfIPs", "type": "number", "label": "Adresses"},
+        {"name": "numberOfAvailableIPs", "type": "number", "label": "Disponibles"},
+        {"name": "numberOfAllocatedIPs", "type": "number", "label": "Allouées"},
+        {"name": "numberOfUserAllocatedIPs", "type": "number", "label": "Allouées par un utilisateur"},
+        {"name": "numberOfSystemAllocatedIPs", "type": "number", "label": "Allouées par le système"},
+        {"name": "numberOfReleasedIPs", "type": "number", "label": "Libérées"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["ipVersion"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "network_domain", "name": "Domaines réseau",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "externalId", "type": "string", "label": "Identifiant externe"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountIds", "type": "array", "label": "Comptes cloud"},
+        {"name": "customProperties", "type": "object", "label": "Propriétés"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["externalRegionId"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "network", "name": "Réseaux",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "externalId", "type": "string", "label": "Identifiant externe"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountIds", "type": "array", "label": "Comptes cloud"},
+        {"name": "cidr", "type": "string", "label": "CIDR"},
+        {"name": "tags", "type": "array", "label": "Tags"},
+        {"name": "customProperties", "type": "object", "label": "Propriétés"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["externalRegionId"], "updated_field": "updatedAt"
+    },
+    {
+      "id": "security_group", "name": "Groupes de sécurité",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "externalId", "type": "string", "label": "Identifiant externe"},
+        {"name": "externalRegionId", "type": "string", "label": "Région externe"},
+        {"name": "cloudAccountIds", "type": "array", "label": "Comptes cloud"},
+        {"name": "rules", "type": "array", "label": "Règles"},
+        {"name": "tags", "type": "array", "label": "Tags"},
+        {"name": "orgId", "type": "string", "label": "Organisation"},
+        {"name": "createdAt", "type": "datetime", "label": "Créé le"},
+        {"name": "updatedAt", "type": "datetime", "label": "Modifié le"}
+      ],
+      "filters": ["externalRegionId"], "created_field": "createdAt", "updated_field": "updatedAt"
+    },
+    {
+      "id": "naming", "name": "Règles de nommage",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "projects", "type": "array", "label": "Projets"},
+        {"name": "templates", "type": "array", "label": "Modèles"},
+        {"name": "orgId", "type": "string", "label": "Organisation"}
+      ]
+    },
+    {
+      "id": "vro_package", "name": "Packages vRO",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "workflows", "type": "array", "label": "Workflows"},
+        {"name": "actions", "type": "array", "label": "Actions"},
+        {"name": "configurations", "type": "array", "label": "Éléments de configuration"},
+        {"name": "resources", "type": "array", "label": "Ressources"},
+        {"name": "environments", "type": "array", "label": "Environnements"}
+      ]
+    },
+    {
+      "id": "vro_resource", "name": "Ressources vRO",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "description", "type": "string", "label": "Description"},
+        {"name": "version", "type": "string", "label": "Version"},
+        {"name": "status", "type": "number", "label": "Statut"}
+      ]
+    },
+    {
+      "id": "vro_task", "name": "Tâches planifiées vRO",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "state", "type": "string", "label": "État"},
+        {"name": "user", "type": "string", "label": "Utilisateur"},
+        {"name": "workflow", "type": "object", "label": "Workflow"},
+        {"name": "formInputs", "type": "array", "label": "Entrées"}
+      ],
+      "filters": ["state"]
+    },
+    {
+      "id": "workflow_statistic", "name": "Statistiques d’exécution des workflows",
+      "fields": [
+        {"name": "totalTime", "type": "number", "label": "Durée totale (ms)", "source": "r.total-time"},
+        {"name": "userTime", "type": "number", "label": "Temps utilisateur (ms)", "source": "r.token-User"},
+        {"name": "systemTime", "type": "number", "label": "Temps système (ms)", "source": "r.token-system"},
+        {"name": "waitTime", "type": "number", "label": "Temps d’attente (ms)", "source": "r.token-wait"},
+        {"name": "blockedTime", "type": "number", "label": "Temps bloqué (ms)", "source": "r.token-blocked"},
+        {"name": "transitions", "type": "number", "label": "Transitions", "source": "r.number-of-transitions"},
+        {"name": "totalTransitions", "type": "number", "label": "Transitions (sous-workflows inclus)",
+         "source": "r.total-number-of-transitions"},
+        {"name": "tokenSize", "type": "number", "label": "Taille du jeton", "source": "r.token-size"},
+        {"name": "activities", "type": "array", "label": "Temps par étape", "source": "r.activities"}
+      ],
+      "relations": [
+        {"name": "execution", "object_type": "workflow_execution", "field": "id"}
+      ]
+    },
+    {
+      "id": "catalog_form", "name": "Formulaires de demande",
+      "fields": [
+        {"name": "name", "type": "string", "label": "Nom"},
+        {"name": "sourceType", "type": "string", "label": "Type de source"},
+        {"name": "status", "type": "string", "label": "Statut"},
+        {"name": "type", "type": "string", "label": "Type de formulaire"},
+        {"name": "formFormat", "type": "string", "label": "Format"},
+        {"name": "catalogItemId", "type": "string", "label": "Élément du catalogue"},
+        {"name": "providerRef", "type": "string", "label": "Workflow source"},
+        {"name": "styles", "type": "string", "label": "Styles"},
+        {"name": "form", "type": "string", "label": "Contenu du formulaire"}
+      ],
+      "filters": ["sourceType", "status"]
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{{- $packages := merge (dict "vra" (dict)) .Values.integrations }}
+{{- range $id := keys $packages | sortAlpha }}
+{{- $component := printf "collector-%s" $id | trunc 52 | trimSuffix "-" }}
+{{- $component = printf "%s-%s" $component (sha256sum $id | trunc 8) }}
+{{- $scope := dict "root" $ "component" "oap" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ printf "%s-%s" (include "oap.name" $) $component | trunc 52 | trimSuffix "-" }}-{{ sha256sum $id | trunc 8 }}
+  labels:
+    {{- include "oap.labels" $ | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "oap.selector" (dict "root" $ "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "oap.selector" (dict "root" $ "component" $component) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
+        oap/release-revision: {{ $.Release.Revision | quote }}
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "oap.podSecurity" $ | nindent 8 }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- if ne $id "vra" }}
+        {{- include "oap.packageInitContainers" (dict "packages" (dict $id (index $.Values.integrations $id))) | nindent 8 }}
+        {{- end }}
+      containers:
+        - name: collector
+          image: {{ include "oap.image" $scope | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- include "oap.securityContext" $ | nindent 12 }}
+          command: ["uvicorn", "instance.collector:app", "--host", "0.0.0.0", "--port", "8090"]
+          envFrom:
+            - configMapRef:
+                name: {{ include "oap.name" $ }}-oap-config
+            - secretRef:
+                name: {{ include "oap.secretName" (dict "root" $ "component" "oap") }}
+          env:
+            - name: OAP_COLLECTOR_PACKAGE
+              value: {{ $id | quote }}
+          ports:
+            - name: health
+              containerPort: 8090
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 5
+            failureThreshold: {{ div $.Values.initialization.timeoutSeconds 5 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 20
+          resources:
+            {{- toYaml $.Values.oap.resources | nindent 12 }}
+          volumeMounts:
+            {{- include "oap.mounts" $scope | nindent 12 }}
+            {{- if $.Values.integrations }}
+            - name: integration-packages
+              mountPath: /opt/oap-integrations
+              readOnly: true
+            - name: integration-dependencies
+              mountPath: /opt/oap-integration-deps
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- include "oap.volumes" $scope | nindent 8 }}
+        {{- if $.Values.integrations }}
+        - name: integration-packages
+          emptyDir: {}
+        - name: integration-dependencies
+          emptyDir: {}
+        {{- end }}
+{{- end }}

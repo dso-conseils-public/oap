@@ -1,0 +1,78 @@
+@if (preferenceError()) {
+  <p class="error" role="alert">{{ preferenceError() }}</p>
+}
+<details #panel class="filter-panel" [open]="sideFilters" (toggle)="panelOpen.set(panel.open)">
+<summary><strong>Filtres · </strong><ng-content select="[table-filter-summary]" /></summary>
+<form class="filters" (ngSubmit)="apply.emit()">
+  <ng-content select="[table-filter]" />
+  <div class="filter-actions">
+    <button mat-stroked-button type="submit">Appliquer</button>
+    <button mat-button type="button" (click)="clear.emit()">Effacer les filtres</button>
+  </div>
+</form>
+</details>
+<div class="table-area">
+<div class="table-toolbar" role="group" aria-label="Outils du tableau">
+    @if (exportLoader) {
+      <button mat-button type="button" [disabled]="exporting() || !gridAvailable()" (click)="export('csv')">Exporter CSV</button>
+      <button mat-button type="button" [disabled]="exporting() || !gridAvailable()" (click)="export('xlsx')">Exporter Excel</button>
+      <button mat-button type="button" [disabled]="exporting() || !gridAvailable()" (click)="export('pdf')">Exporter PDF</button>
+      <button mat-button type="button" [disabled]="exporting() || !gridAvailable()" (click)="export('copy')">Copier</button>
+      <button mat-button type="button" [disabled]="exporting() || !gridAvailable()" (click)="export('print')">Imprimer</button>
+    }
+    <details class="columns" #columnChooser>
+      <summary>Choisir les colonnes</summary>
+      <div class="column-panel">
+        <p>Déplacez les en-têtes pour modifier leur ordre. Vos choix sont enregistrés dans ce navigateur.</p>
+        <div class="column-list">
+          @for (column of choices(); track column.id) {
+            <label><input type="checkbox" [checked]="column.visible" (change)="setColumnVisible(column.id, $event)"> {{ column.label }}</label>
+          }
+        </div>
+        <button mat-button type="button" (click)="resetColumns()">Colonnes par défaut</button>
+        <button mat-button type="button" (click)="closeColumns()">Fermer</button>
+      </div>
+    </details>
+</div>
+@if (exporting()) { <p role="status">Préparation de toutes les lignes filtrées…</p> }
+@if (exportError()) { <p class="error" role="alert">{{ exportError() }}</p> }
+@if (exportNotice()) { <p role="status">{{ exportNotice() }}</p> }
+<ng-content select="[table-status]" />
+<div class="content">
+  <ag-grid-angular class="grid" [gridOptions]="gridOptions" [columnDefs]="definitions"
+    (gridReady)="onGridReady($event)" (columnVisible)="columnsChanged()"
+    (columnMoved)="$event.finished && columnsChanged()" />
+  <ng-content select="[table-details]" />
+  @if (jsonDetail(); as detail) {
+    <section class="json-details" aria-labelledby="json-title">
+      <div class="json-heading">
+        <h2 id="json-title">{{ detail.title }}</h2>
+        <button mat-button type="button" (click)="closeJson()">Fermer</button>
+      </div>
+      @if (detail.loading) {
+        <p role="status">Chargement du document…</p>
+      } @else if (detail.error) {
+        <p class="error" role="alert">{{ detail.error }}</p>
+      } @else if (detail.choices) {
+        @if (detail.notice) { <p role="status">{{ detail.notice }}</p> }
+        <p>Choisissez un objet. Les objets absents de l’inventaire affichent leurs détails disponibles.</p>
+        <ul>
+          @for (choice of detail.choices; track $index) {
+            <li>
+              @if (choice.href) {
+                <a [href]="choice.href" target="_blank" rel="noopener">{{ choice.label }}</a>
+              } @else {
+                <button mat-button type="button" (click)="showReference(detail.title, choice)">{{ choice.label }} — hors inventaire</button>
+              }
+            </li>
+          }
+        </ul>
+      } @else if (detail.value) {
+        <app-object-details [data]="detail.value" />
+      } @else {
+        <pre>{{ detail.content }}</pre>
+      }
+    </section>
+  }
+</div>
+</div>

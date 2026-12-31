@@ -1,0 +1,138 @@
+{{- $components := list "oap" -}}
+{{- if eq .Values.mode "mock" }}{{ $components = append $components "mock" }}{{ end -}}
+{{- range $component := $components }}
+{{- $scope := dict "root" $ "component" $component }}
+{{- $port := ternary 3000 8080 (eq $component "oap") }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "oap.name" $ }}-{{ $component }}
+  labels:
+    {{- include "oap.labels" $ | nindent 4 }}
+spec:
+  # Sessions and schedulers are process-local. No horizontal scaling yet.
+  replicas: 1
+  strategy:
+    type: Recreate
+  progressDeadlineSeconds: {{ add (mul $.Values.initialization.timeoutSeconds 3) 300 }}
+  selector:
+    matchLabels:
+      {{- include "oap.selector" $scope | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "oap.selector" $scope | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
+        oap/release-revision: {{ $.Release.Revision | quote }}
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "oap.podSecurity" . | nindent 8 }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        {{- if and (eq $component "oap") $.Values.integrations }}
+        {{- include "oap.packageInitContainers" (dict "packages" $.Values.integrations) | nindent 8 }}
+        {{- end }}
+        - name: migrate
+          image: {{ include "oap.image" $scope | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- include "oap.securityContext" . | nindent 12 }}
+          {{- if eq $component "oap" }}
+          command: ["python", "-m", "instance.deployment", "migrate"]
+          {{- else }}
+          command: ["python", "-m", "app.deployment"]
+          {{- end }}
+          args: ["--timeout", {{ $.Values.initialization.timeoutSeconds | quote }}]
+          envFrom:
+            - configMapRef:
+                name: {{ include "oap.name" $ }}-{{ $component }}-config
+            - secretRef:
+                name: {{ include "oap.secretName" $scope }}
+          env:
+            - name: APP_TENANT_INIT
+              value: {{ $.Values.initialization.initializeIdentity | quote }}
+          volumeMounts:
+            {{- include "oap.mounts" $scope | nindent 12 }}
+            {{- if and (eq $component "oap") $.Values.integrations }}
+            - name: integration-packages
+              mountPath: /opt/oap-integrations
+              readOnly: true
+            - name: integration-dependencies
+              mountPath: /opt/oap-integration-deps
+              readOnly: true
+            {{- end }}
+      containers:
+        - name: {{ $component }}
+          image: {{ include "oap.image" $scope | quote }}
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            {{- include "oap.securityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "oap.name" $ }}-{{ $component }}-config
+            - secretRef:
+                name: {{ include "oap.secretName" $scope }}
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: {{ div $.Values.initialization.timeoutSeconds 5 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 20
+          resources:
+            {{- toYaml (index $.Values $component).resources | nindent 12 }}
+          volumeMounts:
+            {{- include "oap.mounts" $scope | nindent 12 }}
+            {{- if and (eq $component "oap") $.Values.integrations }}
+            - name: integration-packages
+              mountPath: /opt/oap-integrations
+              readOnly: true
+            - name: integration-dependencies
+              mountPath: /opt/oap-integration-deps
+              readOnly: true
+            {{- end }}
+      volumes:
+        {{- include "oap.volumes" $scope | nindent 8 }}
+        {{- if and (eq $component "oap") $.Values.integrations }}
+        - name: integration-packages
+          emptyDir: {}
+        - name: integration-dependencies
+          emptyDir: {}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "oap.name" $ }}-{{ $component }}
+  labels:
+    {{- include "oap.labels" $ | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "oap.selector" $scope | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $port }}
+      targetPort: http
+{{- end }}

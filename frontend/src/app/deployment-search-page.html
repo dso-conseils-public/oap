@@ -1,0 +1,68 @@
+<app-layout [tenant]="options()?.tenant ?? 'OAP'">
+<main>
+  <h1>Rechercher un déploiement</h1>
+  <form class="filters" (ngSubmit)="search()">
+    <label>Environnement
+      <select name="environment" [(ngModel)]="environment" [disabled]="!options()">
+        <option value="">Tous</option>
+        @if (options(); as available) {
+          @for (item of available.environments; track item.org_id) {
+            <option [value]="item.org_id">{{ item.environment }} ({{ item.org_id }})</option>
+          }
+        }
+      </select>
+    </label>
+    <label>Nom <input name="name" [(ngModel)]="name"></label>
+    <label>Supprimé
+      <select name="deleted" [(ngModel)]="deleted">
+        <option value="">Tous</option><option value="false">Non</option><option value="true">Oui</option>
+      </select>
+    </label>
+    <button mat-stroked-button type="submit" [disabled]="!schema()">Rechercher</button>
+  </form>
+  @if (error()) { <p class="error" role="alert">{{ error() }} <button mat-button (click)="loadOptions(); loadSchema()">Réessayer</button></p> }
+  @if (loading()) { <p role="status">Recherche en cours…</p> }
+  @if (total() > 0) {
+    <p>{{ total() }} résultat(s)</p>
+    <ul class="results">
+      @for (deployment of results(); track deployment.id + ':' + (deployment['instance_id'] || '')) {
+        <li><button mat-button type="button" (click)="select(deployment)">{{ deployment.name }} — {{ deployment.id }}</button></li>
+      }
+    </ul>
+    <button mat-button type="button" [disabled]="page <= 1" (click)="page = page - 1; loadPage()">Précédent</button>
+    <span>Page {{ page }}</span>
+    <button mat-button type="button" [disabled]="page * 25 >= total()" (click)="page = page + 1; loadPage()">Suivant</button>
+  } @else if (searched() && !loading() && !error()) { <p>Aucun résultat.</p> }
+  @if (detailLoading()) { <p role="status">Chargement des détails…</p> }
+  @if (detailError()) { <p class="error" role="alert">{{ detailError() }}</p> }
+  @if (selected(); as details) {
+    <section>
+      <h2>Déploiement</h2><app-object-details [data]="details.deployment" />
+      <h2>Demandes</h2>
+      @if (!details.requestsAvailable) {
+        <p>Les demandes ne sont pas collectées dans cet inventaire.</p>
+      } @else if (details.requests.length) {
+        <label>Demande
+          <select [(ngModel)]="requestIndex">
+            @for (request of details.requests; track $index) {
+              <option [ngValue]="$index">{{ request['name'] || request['id'] || $index }}</option>
+            }
+          </select>
+        </label>
+        <app-object-details [data]="details.requests[requestIndex]" />
+      } @else { <p>Aucune demande.</p> }
+      <h2>Ressources</h2>
+      @if (details.resources.length) {
+        <label>Ressource
+          <select [(ngModel)]="resourceIndex">
+            @for (resource of details.resources; track $index) {
+              <option [ngValue]="$index">{{ resource['name'] || resource['id'] || $index }}</option>
+            }
+          </select>
+        </label>
+        <app-object-details [data]="details.resources[resourceIndex]" />
+      } @else { <p>Aucune ressource.</p> }
+    </section>
+  }
+</main>
+</app-layout>

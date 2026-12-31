@@ -1,0 +1,31 @@
+<app-layout>
+  <main>
+    <h1>Intégrations</h1>
+    <p>Choisissez une intégration pour gérer ses instances configurées.</p>
+    <p><a routerLink="/admin/integrations/alertes">Configurer les alertes globales de collecte</a></p>
+    @if (loading()) {
+      <p>Chargement des intégrations…</p>
+    } @else if (error()) {
+      <p role="alert">{{ error() }}</p>
+    } @else if (models().length === 0) {
+      <p>Aucune intégration disponible.</p>
+    }
+    <section class="integration-models" aria-label="Intégrations">
+      @for (model of models(); track model.id) {
+        @if (modelRoute(model); as route) {
+          <a class="integration-tile" [routerLink]="route">
+            <span class="integration-icon" aria-hidden="true">{{ model.icon }}</span>
+            <span class="integration-name">{{ model.name }}</span>
+            <span class="integration-description">{{ model.description }}</span>
+          </a>
+        } @else {
+          <div class="integration-tile">
+            <span class="integration-icon" aria-hidden="true">{{ model.icon }}</span>
+            <span class="integration-name">{{ model.name }}</span>
+            <span class="integration-description">Administration de cette intégration non disponible.</span>
+          </div>
+        }
+      }
+    </section>
+  </main>
+</app-layout>

@@ -1,0 +1,241 @@
+<app-layout>
+  <main>
+    <a class="back-link" routerLink="/admin/integrations">← Intégrations</a>
+    @if (error() && !editor()) {
+      <div class="message error" role="alert">{{ error() }}
+        <button mat-button type="button" (click)="reload.next()">Réessayer</button>
+      </div>
+    }
+    @if (notice()) { <p class="message success" role="status">{{ notice() }}</p> }
+    @if (loading()) { <p role="status">Chargement des instances…</p> }
+    @if (model(); as m) {
+      <div class="page-heading">
+        <div><h1>Instances · {{ m.name }}</h1><p>{{ m.description }}</p></div>
+        <div class="form-actions">
+          <a mat-button [routerLink]="['/admin/integrations', m.id, 'imports']">Configurer les imports du modèle</a>
+          <button mat-flat-button class="primary-action" type="button" (click)="open(m, 'create')"
+            [disabled]="loading() || saving()">Ajouter une instance</button>
+        </div>
+      </div>
+      @if (packageSettings() && m.settings_fields; as fields) {
+        <section class="editor" aria-label="Configuration du package">
+          <h2>Configuration du package</h2>
+          <form (ngSubmit)="saveSettings(m)">
+            @for (f of fields; track f.name) {
+              <label>{{ f.label }}
+                <input [name]="f.name" [attr.name]="f.name" type="number" [min]="f.minimum" [max]="f.maximum"
+                  step="1" [(ngModel)]="settingsValues[f.name]" required>
+              </label>
+            }
+            <button mat-button type="submit" [disabled]="saving()">Enregistrer la configuration</button>
+          </form>
+        </section>
+      }
+      @if (editor(); as item) {
+        <section class="editor" aria-labelledby="editor-heading">
+          <h2 id="editor-heading">{{ item === 'create' ? 'Nouvelle instance' : 'Modifier ' + item.name }}</h2>
+          <form (ngSubmit)="submit(m, false)">
+            <label>Nom de l’instance
+              <input name="name" [(ngModel)]="form['name']" required autocomplete="off">
+              <span class="optional">Nom libre et unique pour reconnaître cette instance dans OAP.</span>
+              @if (duplicate()) { <span class="field-error" role="alert">Ce nom d’instance est déjà utilisé.</span> }
+            </label>
+            @for (f of m.instance_fields; track f.name) {
+              <label>{{ f.label }}
+                <span class="secret-field">
+                  <input [name]="f.name" [attr.name]="f.name"
+                    [attr.type]="f.type === 'password' && !secretVisible(f.name) ? 'password' : f.type === 'password' ? 'text' : f.type"
+                    [attr.inputmode]="f.type === 'number' ? 'numeric' : null"
+                    [ngModel]="form[f.name]" (ngModelChange)="form[f.name] = $event == null ? '' : $event.toString()"
+                    [disabled]="defaultsLoading() || managedFields().includes(f.name)" required
+                    [attr.autocomplete]="f.type === 'password' ? 'new-password' : 'off'">
+                  @if (f.type === 'password') {
+                    <button type="button" class="toggle-visibility" (click)="toggleSecret(f.name)"
+                      [attr.aria-pressed]="secretVisible(f.name)"
+                      [attr.aria-label]="(secretVisible(f.name) ? 'Masquer ' : 'Afficher ') + f.label">{{ secretVisible(f.name) ? 'Masquer' : 'Afficher' }}</button>
+                  }
+                </span>
+                @if (f.hint) { <span class="optional">{{ f.hint }}</span> }
+              </label>
+            }
+            @if (defaultsLoading()) { <p role="status">Chargement des valeurs du formulaire…</p> }
+            @if (error()) { <div class="message error" role="alert">{{ error() }}</div> }
+            <div class="form-actions">
+              @if (m.connection_test !== 'after_save') {
+                <button mat-button type="button" [disabled]="saving() || incomplete(m)" (click)="submit(m, true)">Tester sans enregistrer</button>
+              } @else {
+                <p>La connexion est vérifiée à l’enregistrement, pour conserver le token si le serveur le renouvelle.</p>
+              }
+              <button mat-flat-button class="primary-action" type="submit"
+                [disabled]="saving() || incomplete(m) || duplicate()">{{ m.connection_test === 'after_save' ? 'Enregistrer' : 'Vérifier la connexion et ' + (item === 'create' ? 'créer' : 'enregistrer') }}</button>
+              <button mat-button type="button" (click)="close()" [disabled]="saving()">Annuler</button>
+            </div>
+          </form>
+        </section>
+      }
+      @if (!loading() && rows().length) {
+        <div class="table-wrap"><table>
+          <thead><tr><th>Instance</th><th>Identifiant source</th>
+            @for (f of m.instance_fields; track f.name) { @if (f.type !== 'password') { <th>{{ f.label }}</th> } }
+            <th>Actions</th></tr></thead>
+          <tbody>
+            @for (row of rows(); track row.account_key) {
+              <tr><td>{{ row.name }}
+                @if (row.status_message) { <p>{{ row.status_message }}</p> }
+                @for (alert of row.alerts; track alert) { <p class="field-error" role="alert">{{ alert }}</p> }
+              </td><td>{{ row.account_key }}</td>
+                @for (f of m.instance_fields; track f.name) { @if (f.type !== 'password') { <td>{{ row.values[f.name] }}</td> } }
+                <td class="actions">
+                  <button mat-button type="button" (click)="toggleMenu(row.account_key)"
+                    [attr.aria-expanded]="openMenu() === row.account_key"
+                    [attr.aria-label]="'Actions pour l’instance ' + row.name">⋯</button>
+                </td></tr>
+              @if (openMenu() === row.account_key) {
+                <tr class="row-actions"><td [attr.colspan]="columnCount(m)">
+                  <div class="menu" role="menu" [attr.aria-label]="'Actions pour l’instance ' + row.name">
+                    <button mat-button role="menuitem" type="button" (click)="open(m, row); openMenu.set(null)" [disabled]="saving()">Modifier</button>
+                    <button mat-button role="menuitem" type="button" (click)="testSaved(m, row); openMenu.set(null)" [disabled]="saving()">Tester la connexion enregistrée</button>
+                    <button mat-button role="menuitem" type="button" (click)="showCollection(m, row); openMenu.set(null)"
+                      [attr.aria-expanded]="statusRow()?.account_key === row.account_key">
+                      {{ statusRow()?.account_key === row.account_key ? 'Masquer les collectes' : 'État des collectes' }}
+                    </button>
+                    @if (confirmingDelete() === row.account_key) {
+                      <span class="delete-confirmation">Supprimer « {{ row.name }} » ?
+                        <button mat-button role="menuitem" type="button" (click)="remove(m, row, false); openMenu.set(null)" [disabled]="saving()"
+                          [attr.aria-label]="'Supprimer ' + row.name + ' en conservant les données collectées'">Conserver les données</button>
+                        <button mat-button role="menuitem" class="delete-button" type="button" (click)="remove(m, row, true); openMenu.set(null)" [disabled]="saving()"
+                          [attr.aria-label]="'Supprimer ' + row.name + ' et supprimer aussi les données collectées'">Supprimer aussi les données</button>
+                        <button mat-button role="menuitem" type="button" (click)="confirmingDelete.set(null); openMenu.set(null)" [disabled]="saving()">Annuler</button>
+                      </span>
+                    } @else {
+                      <button mat-button role="menuitem" class="delete-button" type="button" (click)="confirmingDelete.set(row.account_key)" [disabled]="saving()">Supprimer</button>
+                    }
+                  </div>
+                </td></tr>
+              }
+            }
+          </tbody>
+        </table></div>
+        @if (statusRow(); as selected) {
+          <section class="collection-panel" aria-label="État des collectes">
+            <div class="collection-heading"><h2>Collectes · {{ selected.name }}</h2>
+              <button mat-button type="button" [disabled]="statusLoading()" (click)="refreshCollection(m, selected)">Actualiser</button>
+            </div>
+            @if (statusLoading()) { <p role="status">Chargement de l’état des collectes…</p> }
+            @if (statusError()) { <p class="message error" role="alert">{{ statusError() }}</p> }
+            @if (collectionStatus(); as status) {
+              <div class="collection-tabs" role="group" aria-label="Afficher les imports">
+                <button mat-button type="button" [attr.aria-pressed]="!attentionOnly()" (click)="attentionOnly.set(false)">Tous ({{ status.imports.length }})</button>
+                <button mat-button type="button" [attr.aria-pressed]="attentionOnly()" (click)="attentionOnly.set(true)">À examiner ({{ attentionItems().length }})</button>
+                <a mat-button routerLink="/admin/integrations/alertes">Alertes globales</a>
+                <a mat-button [routerLink]="['/admin/integrations', m.id, 'imports']">Régler les imports</a>
+                <a mat-button routerLink="/admin/appels-sources">Appels vers les sources</a>
+              </div>
+              @if (pendingCount(status.pending)) {
+                <p [class.message]="status.pending_alert_enabled" [class.error]="status.pending_alert_enabled"
+                  [attr.role]="status.pending_alert_enabled ? 'alert' : null">
+                  {{ pendingCount(status.pending) }} obligation(s) enfant en attente :
+                  la couverture des objets liés n’est pas complète.
+                </p>
+              }
+              <p>Dernier passage et dernière publication pour la connexion et la configuration actuelles. Ouvrez un import pour le diagnostic.</p>
+              @for (item of visibleImports(); track item.import_key) {
+                <details class="collection-item">
+                  <summary>
+                    <strong>{{ item.name }}</strong>
+                    <span class="run-label">{{ runLabel(item) }}</span>
+                    @if (item.alerts.length) { <span class="alert-count">{{ item.alerts.length }} alerte(s)</span> }
+                    @if (item.api_calls?.day) {
+                      <span class="calls-count" title="Requêtes HTTP envoyées à la source sur les dernières 24 h">{{ item.api_calls?.day }} appel(s) / 24 h</span>
+                    }
+                    <small>Publié : {{ (item.last_success?.finished_at | date:'dd/MM/yyyy HH:mm:ss':'UTC') || '—' }} UTC</small>
+                  </summary>
+                  <div class="collection-detail">
+                  <p><code>{{ item.method }} {{ item.path }}</code> · {{ item.object_type || 'type non configuré' }}</p>
+                  @if (item.state === 'suspended') {
+                    <p>Import suspendu : il n’est plus collecté. Réactivez-le dans « Régler les imports ».</p>
+                  }
+                  @if (!item.executable) {
+                    <p>Collecte non configurée : GET, type et identifiant requis.</p>
+                  } @else if (item.latest; as latest) {
+                    <p>
+                      @switch (latest.status) {
+                        @case ('RUNNING') { Collecte en cours }
+                        @case ('FAILED') { Dernière collecte échouée }
+                        @case ('PARTIAL') { Dernière collecte partielle }
+                        @case ('ABANDONED') { Dernière collecte interrompue }
+                        @default { Dernier passage réussi }
+                      }
+                      · {{ latest.started_at | date:'dd/MM/yyyy HH:mm:ss' }}
+                      @if (latest.mode === 'caught_up') { · aucune nouvelle requête de collecte }
+                      @if (latest.error_type) { · {{ latest.error_type }} }
+                      @if (latest.unavailable_deleted_parents) {
+                        @if (latest.status === 'PARTIAL') {
+                          · {{ latest.unavailable_deleted_parents }} déploiement(s) supprimé(s) inaccessibles
+                        } @else {
+                          · {{ latest.unavailable_deleted_parents }} déploiement(s) supprimé(s) sans historique source,
+                          {{ latest.recovered_from_deleted_parents }} dernière(s) request(s) reprise(s)
+                        }
+                      }
+                      @if (latest.missing_children) {
+                        · {{ latest.missing_children }} parent(s) sans document associé
+                      }
+                    </p>
+                    @if (latest.http_requests !== undefined) {
+                      <p class="request-counts">Requêtes du dernier passage :
+                        <strong>{{ latest.http_requests }}</strong>
+                        ({{ latest.list_pages ?? 0 }} page(s) de liste, {{ latest.detail_requests ?? 0 }} détail(s)@if (latest.http_errors) {, <span class="error-text">{{ latest.http_errors }} erreur(s)</span>})
+                        @if (latest.duration_ms) { · durée {{ seconds(latest.duration_ms) }} }
+                      </p>
+                    }
+                  } @else {
+                    <p>Aucune exécution vérifiée pour cette configuration et cette connexion.</p>
+                  }
+                  @if (item.last_success; as success) {
+                    <p>Dernière collecte publiée :
+                      début {{ success.started_at | date:'dd/MM/yyyy HH:mm:ss' }},
+                      fin {{ success.finished_at | date:'dd/MM/yyyy HH:mm:ss' }}.</p>
+                  } @else if (item.executable) {
+                    <p>Aucune collecte publiée vérifiée.</p>
+                  }
+                  @if (item.api_calls; as calls) {
+                    <p class="request-counts">Appels envoyés à la source par cet import :
+                      <strong>{{ calls.day }}</strong> sur 24 h · <strong>{{ calls.week }}</strong> sur 7 jours
+                      · <a routerLink="/admin/appels-sources">détail par endpoint</a></p>
+                  }
+                  @if (pendingCount(item.pending)) {
+                    <p [class.message]="item.alerts.includes('pending_children')"
+                      [class.error]="item.alerts.includes('pending_children')"
+                      [attr.role]="item.alerts.includes('pending_children') ? 'alert' : null">
+                      {{ pendingCount(item.pending) }} obligation(s) enfant en attente pour cet import.
+                    </p>
+                  }
+                  @if (item.alerts.includes('failed') || item.alerts.includes('interrupted')) {
+                    <p class="message error" role="alert">La dernière collecte n’a pas été publiée intégralement.</p>
+                  }
+                  @if (item.alerts.includes('partial')) {
+                    <p class="message error" role="alert">Requests publiées partiellement : historique source inaccessible pour certains déploiements supprimés.</p>
+                  }
+                  @if (item.alerts.includes('never_collected')) {
+                    <p class="message error" role="alert">Aucune collecte publiée vérifiée pour cet import.</p>
+                  }
+                  @if (item.alerts.includes('stale')) {
+                    <p class="message error" role="alert">La dernière collecte publiée dépasse le seuil global.</p>
+                  }
+                  @if (item.alerts.includes('invalid_schedule')) {
+                    <p class="message error" role="alert">La fréquence ne possède pas d’échéance future calculable.</p>
+                  }
+                  </div>
+                </details>
+              } @empty {
+                <p role="status">{{ attentionOnly() ? 'Aucun import exécutable à examiner.' : 'Aucun import configuré pour cette instance.' }}</p>
+              }
+            }
+          </section>
+        }
+      } @else if (!loading() && !error()) {
+        <section class="empty-state"><h2>Aucune instance configurée</h2><p>Ajoutez une instance pour la faire apparaître ici.</p></section>
+      }
+    }
+  </main>
+</app-layout>

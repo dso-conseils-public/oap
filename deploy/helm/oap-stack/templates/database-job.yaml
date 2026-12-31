@@ -1,0 +1,62 @@
+{{- if eq .Values.postgresql.mode "bundled" }}
+{{- $scope := dict "root" . "component" "oap" }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "oap.name" . }}-databases-{{ .Release.Revision }}
+  labels:
+    {{- include "oap.labels" . | nindent 4 }}
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: {{ add .Values.initialization.timeoutSeconds 120 }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+        app.kubernetes.io/component: database-provisioning
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- include "oap.podSecurity" . | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if eq .Values.secrets.provider "kubernetes" }}
+      initContainers:
+      {{- end }}
+      containers:
+        - name: provision-databases
+          image: {{ include "oap.image" $scope | quote }}
+          securityContext:
+            {{- include "oap.securityContext" . | nindent 12 }}
+          command: ["python", "-m", "instance.deployment", "provision-databases"]
+          args: ["--timeout", {{ .Values.initialization.timeoutSeconds | quote }}]
+          envFrom:
+            - configMapRef:
+                name: {{ include "oap.name" . }}-oap-config
+            - secretRef:
+                name: {{ include "oap.secretName" (dict "root" . "component" "oap") }}
+            {{- if eq .Values.mode "mock" }}
+            - secretRef:
+                name: {{ include "oap.secretName" (dict "root" . "component" "mock") }}
+            {{- end }}
+          env:
+            - name: POSTGRES_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "oap.postgresOapSecret" . }}
+                  key: username
+            - name: POSTGRES_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "oap.postgresOapSecret" . }}
+                  key: password
+          volumeMounts:
+            {{- include "oap.mounts" $scope | nindent 12 }}
+      volumes:
+        {{- include "oap.volumes" $scope | nindent 8 }}
+{{- end }}

@@ -1,0 +1,121 @@
+{{- if eq .Values.postgresql.mode "bundled" }}
+{{- $scope := dict "root" . "component" "postgresql" }}
+{{- if and .Values.postgresql.persistence.enabled (not .Values.postgresql.persistence.existingClaim) }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "oap.claim" . }}
+  annotations:
+    {{- include "oap.retained" . | nindent 4 }}
+  labels:
+    {{- include "oap.labels" . | nindent 4 }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- with .Values.postgresql.persistence.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.postgresql.persistence.size }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "oap.name" . }}-postgresql
+  labels:
+    {{- include "oap.labels" . | nindent 4 }}
+    {{- if .Values.postgresql.persistence.enabled }}
+    # Arret pendant la sauvegarde pre-delete du volume (dso-volume-backup).
+    dso.fr/backup-quiesce: "true"
+    {{- end }}
+spec:
+  serviceName: {{ include "oap.name" . }}-postgresql
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "oap.selector" $scope | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "oap.selector" $scope | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        runAsNonRoot: true
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: postgresql
+          image: {{ include "oap.image" $scope | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "oap.postgresOapSecret" . }}
+                  key: username
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "oap.postgresOapSecret" . }}
+                  key: password
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgresql
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d postgres"]
+            periodSeconds: 5
+          startupProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d postgres"]
+            periodSeconds: 5
+            failureThreshold: {{ div .Values.initialization.timeoutSeconds 5 }}
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d postgres"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.postgresql.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        {{- if .Values.postgresql.persistence.enabled }}
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "oap.claim" . }}
+        {{- else }}
+        - name: data
+          emptyDir: {}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "oap.name" . }}-postgresql
+  labels:
+    {{- include "oap.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "oap.selector" $scope | nindent 4 }}
+  ports:
+    - name: postgresql
+      port: 5432
+      targetPort: postgresql
+{{- end }}

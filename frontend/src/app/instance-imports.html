@@ -1,0 +1,107 @@
+<section class="instance-imports">
+  <h2>Imports d’une instance</h2>
+  <p>La liste d’une instance est celle que le planificateur utilise pour elle. Un import suspendu n’est plus collecté.</p>
+  @if (error()) {
+    <p class="message error" role="alert">{{ error() }}
+      @if (instanceId()) { <button type="button" (click)="loadImports()">Réessayer</button> }
+      @else { <button type="button" (click)="loadInstances()">Réessayer</button> }
+    </p>
+  }
+  @if (notice()) { <p class="message success" role="status">{{ notice() }}</p> }
+  @if (loadingInstances()) {
+    <p>Chargement des instances…</p>
+  } @else if (instances().length > 0) {
+    <div class="editor">
+      <label>Instance
+        <select name="instance" [ngModel]="instanceId()" (ngModelChange)="select($event)">
+          <option value="">Choisir une instance…</option>
+          @for (item of instances(); track item.account_key) {
+            <option [value]="item.account_key">{{ item.name }}</option>
+          }
+        </select>
+      </label>
+    </div>
+    @if (loadingImports()) {
+      <p>Chargement des imports…</p>
+    } @else if (importsLoaded()) {
+      <ng-template #importRows let-items>
+        <table>
+          <thead><tr><th>Nom</th><th>Méthode</th><th>Endpoint</th><th>Cron UTC</th><th>État</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (item of items; track item.id) {
+              <tr>
+                <td>{{ item.definition.name }}</td><td>{{ item.definition.method }}</td>
+                <td class="server">{{ item.definition.path }}</td><td>{{ item.definition.schedule }}</td>
+                <td>{{ stateLabel(item.state) }}</td>
+                <td class="actions">
+                  <button mat-button type="button" (click)="toggleState(item)" [disabled]="busy()"
+                    [attr.aria-label]="(item.state === 'active' ? 'Suspendre ' : 'Réactiver ') + item.definition.name">
+                    {{ item.state === 'active' ? 'Suspendre' : 'Réactiver' }}
+                  </button>
+                  <button mat-button type="button" (click)="edit(item)" [disabled]="busy()"
+                    [attr.aria-label]="'Modifier ' + item.definition.name">Modifier</button>
+                  @if (item.manifest_ref === null) {
+                    @if (confirmingId() === item.id) {
+                      <span class="delete-confirmation">Retirer « {{ item.definition.name }} » ?
+                        <button mat-button type="button" (click)="remove(item, false)" [disabled]="changingId() !== null"
+                          [attr.aria-label]="'Retirer ' + item.definition.name + ' en conservant les données'">Conserver les données</button>
+                        <button mat-button class="delete-button" type="button" (click)="remove(item, true)" [disabled]="changingId() !== null"
+                          [attr.aria-label]="'Retirer ' + item.definition.name + ' et supprimer les données collectées'">Supprimer aussi les données</button>
+                        <button mat-button type="button" (click)="cancelRemove()" [disabled]="changingId() !== null">Annuler</button>
+                      </span>
+                    } @else {
+                      <button mat-button class="delete-button" type="button" (click)="askRemove(item)" [disabled]="busy()"
+                        [attr.aria-label]="'Retirer ' + item.definition.name">Retirer</button>
+                    }
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </ng-template>
+      <div class="table-wrap">
+        <details class="import-group" open>
+          <summary>Manifeste du package (Swagger) — {{ manifestImports().length }} import(s)</summary>
+          <ng-container *ngTemplateOutlet="importRows; context: { $implicit: manifestImports() }" />
+        </details>
+        <details class="import-group" open>
+          <summary>Ajouts manuels (OpenAPI ou formulaire) — {{ manualImports().length }} import(s)</summary>
+          <ng-container *ngTemplateOutlet="importRows; context: { $implicit: manualImports() }" />
+        </details>
+      </div>
+      @if (!imports().length) { <p>Aucun import pour cette instance.</p> }
+      <div class="form-actions">
+        <button mat-flat-button class="primary-action" type="button" (click)="add()" [disabled]="busy()">Ajouter un import</button>
+      </div>
+      <section class="editor">
+        <h2>Ajouter depuis OpenAPI</h2>
+        <p>Choisissez un fichier JSON ou YAML (2 Mo maximum). Seuls les GET sans paramètre de chemin ni autre entrée obligatoire sont proposés ; les filtres facultatifs sont acceptés. Vérifiez le préfixe du serveur : il n’est pas ajouté automatiquement.</p>
+        <input type="file" accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml" (change)="readFile($event)" [disabled]="busy()">
+        @if (operations().length) {
+          <p>Les opérations déjà dans la liste de l’instance ne peuvent pas être ajoutées une seconde fois.</p>
+          <ul class="operations">
+            @for (operation of operations(); track operation.method + operation.path) {
+              <li>{{ operation.method }} {{ operation.path }} — {{ operation.name }}
+                @if (isListed(operation)) { (déjà dans la liste) }
+                @else {
+                  <button mat-button type="button" (click)="addOperation(operation)" [disabled]="busy()"
+                    [attr.aria-label]="'Ajouter ' + operation.method + ' ' + operation.path">Ajouter</button>
+                }
+              </li>
+            }
+          </ul>
+        }
+      </section>
+      @if (editor(); as state) {
+        <app-import-editor [heading]="state.item ? 'Modifier l’import « ' + state.item.definition.name + ' »' : 'Ajouter un import'"
+          [definition]="state.definition" [saving]="saving()" [serverError]="editorError()"
+          (saved)="save($event)" (cancelled)="cancelEdit()" />
+      }
+    } @else if (!instanceId() && !error()) {
+      <p>Choisissez une instance pour voir ses imports.</p>
+    }
+  } @else if (!error()) {
+    <p>Aucune instance pour cette intégration.</p>
+  }
+</section>

@@ -1,0 +1,46 @@
+<app-layout>
+  <main>
+    <a class="back-link" routerLink="/admin/integrations">← Intégrations</a>
+    <h1>Alertes de collecte</h1>
+    <p>Cette configuration s’applique à toutes les intégrations et à toutes leurs instances.</p>
+    @if (error()) { <p class="message error" role="alert">{{ error() }}</p> }
+    @if (notice()) { <p class="message success" role="status">{{ notice() }}</p> }
+    @if (loading()) { <p role="status">Chargement…</p> }
+    @if (form; as config) {
+      <section class="editor">
+        <form (ngSubmit)="save()">
+          <label class="checkbox-field">
+            <input type="checkbox" name="never_collected" [(ngModel)]="config.never_collected">
+            Aucune collecte publiée vérifiée
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="failed" [(ngModel)]="config.failed"> Collecte échouée
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="partial" [(ngModel)]="config.partial"> Collecte partielle
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="interrupted" [(ngModel)]="config.interrupted"> Collecte interrompue
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="pending_children" [(ngModel)]="config.pending_children">
+            Objets enfants en attente
+          </label>
+          <label class="checkbox-field">
+            <input type="checkbox" name="stale" [(ngModel)]="config.stale"> Collecte trop ancienne
+          </label>
+          <label>Échéances cron écoulées sans nouvelle collecte publiée
+            <input type="number" name="missed_occurrences" [(ngModel)]="config.missed_occurrences"
+              min="1" max="100" step="1" required>
+            <span class="optional">Le seuil est calculé pour chaque import à partir de sa fréquence UTC
+              et du début de sa dernière collecte publiée.</span>
+          </label>
+          <div class="form-actions">
+            <button mat-flat-button class="primary-action" type="submit" [disabled]="saving()">Enregistrer</button>
+            <button mat-button type="button" (click)="load()" [disabled]="saving()">Recharger</button>
+          </div>
+        </form>
+      </section>
+    }
+  </main>
+</app-layout>

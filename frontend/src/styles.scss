@@ -1,0 +1,3 @@
+html, body { min-height: 100%; margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+.deployment-link { color: var(--oap-accent); background: none; border: 0; padding: 0; cursor: pointer; font: inherit; text-decoration: underline; }
+.deployment-link:focus-visible { outline: 2px solid var(--oap-accent); outline-offset: 3px; }

@@ -1,0 +1,92 @@
+mode: mock
+tenant: demo
+imagePullSecrets: []
+
+# Each entry is an OCI bundle containing /integration and /dependencies.
+integrations: {}
+
+# Release automation replaces these references with immutable digests.
+images:
+  oap:
+    repository: ghcr.io/dso-conseils-public/oap
+    tag: "latest"
+    digest: ""
+  mock:
+    repository: ghcr.io/dso-conseils-public/vcfa_mock_server
+    tag: "latest"
+    digest: ""
+  postgresql:
+    repository: ghcr.io/dso-conseils-public/oap-postgresql
+    tag: "latest"
+    digest: ""
+
+secrets:
+  provider: kubernetes
+  kubernetes:
+    # Existing Secrets must contain direct environment keys (DATABASE_URL, SECRET_KEY, etc.).
+    oapExistingSecret: ""
+    mockExistingSecret: ""
+
+initialization:
+  timeoutSeconds: 900
+  initializeIdentity: true
+
+oap:
+  sessionMinutes: 60
+  database:
+    name: oap
+    username: oap
+    host: ""
+    port: 5432
+    sslMode: verify-full
+    # Optional Secret containing ca.crt, for an external PostgreSQL server.
+    caSecret: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+mock:
+  fixtureProfile: small
+  simulationEnabled: true
+  database:
+    name: oap_mock
+    username: oap_mock
+    host: ""
+    port: 5432
+    sslMode: verify-full
+    caSecret: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+
+postgresql:
+  mode: bundled
+  # Optional existing Secret with key password for the postgres administrator.
+  existingAdminSecret: ""
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: ""
+    existingClaim: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecretName: ""
+  annotations: {}

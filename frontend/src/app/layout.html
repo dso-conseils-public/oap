@@ -1,0 +1,120 @@
+<header>
+  <mat-toolbar>
+    <button mat-button type="button" (click)="toggleMenu()" [attr.aria-expanded]="menuOpen()"
+      aria-controls="main-navigation" aria-label="Afficher ou masquer le menu">☰ Menu</button>
+    <img class="brand-logo" src="logo.svg" alt="DSO Conseils">
+    <span class="tenant">{{ tenant }}</span>
+    <span class="spacer"></span>
+    <button mat-button type="button" (click)="toggleTheme()" aria-label="Changer le thème">
+      {{ theme() === 'light' ? 'Mode sombre' : 'Mode clair' }}
+    </button>
+    <a mat-button [href]="isAdmin() ? '/logout' : '/login'" [attr.aria-label]="'Utilisateur : ' + userLabel()">{{ userLabel() }}</a>
+  </mat-toolbar>
+</header>
+
+<div class="workspace">
+  @if (menuOpen()) { <div class="backdrop" aria-hidden="true" (click)="toggleMenu()"></div> }
+  <nav id="main-navigation" class="sidebar" aria-label="Navigation principale" [hidden]="!menuOpen()"
+    (click)="closeOnSmallScreen($event)">
+    @if (menus().length > 1) {
+      <div class="side-top">
+        <label class="field-label" for="menu-integration">Intégration</label>
+        <select id="menu-integration" class="pick" #picker (change)="pickModel(picker.value)">
+          @for (menu of menus(); track menu.model.id) {
+            <option [value]="menu.model.id" [selected]="menu.model.id === currentModelId()">{{ menu.model.name }}</option>
+          }
+        </select>
+      </div>
+    } @else if (currentMenu(); as menu) {
+      <div class="side-top"><p class="side-title">{{ menu.model.name }}</p></div>
+    }
+    <div class="side-scroll">
+      @if (hasDeploymentSearch()) {
+        <a routerLink="/search" routerLinkActive="active" ariaCurrentWhenActive="page">
+          <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6" /><path d="m15 15 5.5 5.5" />
+          </svg>
+          <span class="lbl">Rechercher un déploiement</span>
+        </a>
+      }
+      @if (catalogLoading()) { <p role="status">Chargement des inventaires…</p> }
+      @if (catalogError()) {
+        <p class="error" role="alert">{{ catalogError() }}</p>
+        <button mat-button type="button" (click)="loadCatalog()">Réessayer les menus</button>
+      }
+      @if (currentMenu(); as menu) {
+        <h2 class="section-title">Inventaire · {{ menu.count }} types</h2>
+        @for (group of menu.groups; track group.key) {
+          <details class="menu-group" name="oap-inventaire" routerLinkActive #branch="routerLinkActive" [open]="branch.isActive">
+            <summary [title]="group.tooltip">
+              <span class="chev" aria-hidden="true"></span>
+              <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+                @switch (group.icon) {
+                  @case ('deploy') { <svg:path d="M12 2.5 3.5 7v10l8.5 4.5 8.5-4.5V7z" /><svg:path d="m3.5 7 8.5 4.5L20.5 7M12 11.5v10" /> }
+                  @case ('server') { <svg:rect x="3.5" y="4" width="17" height="6.5" rx="1.5" /><svg:rect x="3.5" y="13.5" width="17" height="6.5" rx="1.5" /><svg:path d="M7 7.25h.01M7 16.75h.01" /> }
+                  @case ('blueprint') { <svg:rect x="3.5" y="3.5" width="17" height="17" rx="1.5" /><svg:path d="M3.5 9.5h17M9.5 9.5v11" /> }
+                  @case ('catalog') { <svg:rect x="3.5" y="3.5" width="7" height="7" rx="1" /><svg:rect x="13.5" y="3.5" width="7" height="7" rx="1" /><svg:rect x="3.5" y="13.5" width="7" height="7" rx="1" /><svg:rect x="13.5" y="13.5" width="7" height="7" rx="1" /> }
+                  @case ('flow') { <svg:circle cx="6" cy="6" r="2.5" /><svg:circle cx="18" cy="18" r="2.5" /><svg:path d="M8.5 6H14a4 4 0 0 1 4 4v5.5" /> }
+                  @case ('form') { <svg:rect x="5" y="3" width="14" height="18" rx="1.5" /><svg:path d="M8.5 8h7M8.5 12h7M8.5 16h4" /> }
+                  @case ('bolt') { <svg:path d="M13 2.5 4.5 13.5H11l-1 8 8.5-11H12z" /> }
+                  @case ('shield') { <svg:path d="M12 3 4.5 6v5.5c0 4.6 3.2 8 7.5 9.5 4.3-1.5 7.5-4.9 7.5-9.5V6z" /> }
+                  @default { <svg:circle cx="6" cy="12" r="1.5" /><svg:circle cx="12" cy="12" r="1.5" /><svg:circle cx="18" cy="12" r="1.5" /> }
+                }
+              </svg>
+              <span class="lbl">{{ group.name }}</span>
+              <span class="count">{{ group.entries.length }}</span>
+            </summary>
+            <div class="group-body">
+              @for (type of group.entries; track type.id) {
+                <a [routerLink]="['/inventory', menu.model.id, type.id]" routerLinkActive="active" ariaCurrentWhenActive="page"
+                  [title]="type.tooltip"><span class="lbl">{{ type.name }}</span></a>
+              }
+            </div>
+          </details>
+        }
+      }
+    </div>
+    @if (isAdmin()) {
+      <div class="side-bottom">
+        <details class="menu-group admin-menu" routerLinkActive #admin="routerLinkActive" [open]="admin.isActive">
+          <summary>
+            <span class="chev" aria-hidden="true"></span>
+            <svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" />
+            </svg>
+            <span class="lbl">Administration</span>
+          </summary>
+          <div class="group-body">
+            <a routerLink="/admin/integrations" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}"
+              ariaCurrentWhenActive="page">Intégrations</a>
+            <a routerLink="/admin/integrations/alertes" routerLinkActive="active" ariaCurrentWhenActive="page">Alertes de collecte</a>
+            <a routerLink="/admin/appels-sources" routerLinkActive="active" ariaCurrentWhenActive="page">Appels vers les sources</a>
+            @for (model of adminModels(); track model.id) {
+              <details routerLinkActive #modelBranch="routerLinkActive" [open]="modelBranch.isActive">
+                <summary><span class="chev" aria-hidden="true"></span><span class="lbl">{{ model.name }}</span></summary>
+                <div class="group-body">
+                  <a [routerLink]="['/admin/integrations', model.id]" routerLinkActive="active" [routerLinkActiveOptions]="{exact: true}"
+                    ariaCurrentWhenActive="page">Instances</a>
+                  <a [routerLink]="['/admin/integrations', model.id, 'collectes']" routerLinkActive="active"
+                    ariaCurrentWhenActive="page">États des collectes</a>
+                  <a [routerLink]="['/admin/integrations', model.id, 'imports']" routerLinkActive="active"
+                    ariaCurrentWhenActive="page">Imports du modèle</a>
+                </div>
+              </details>
+            }
+          </div>
+        </details>
+      </div>
+    }
+  </nav>
+  <div class="page-content">
+    @if (themeError()) {
+      <p class="error" role="alert">{{ themeError() }}</p>
+    }
+    @if (menuError()) {
+      <p class="error" role="alert">{{ menuError() }}</p>
+    }
+    <ng-content />
+    <footer>Copyright &copy; DSO Conseils 2024</footer>
+  </div>
+</div>

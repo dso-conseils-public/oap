@@ -1,0 +1,66 @@
+{{- include "oap.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "oap.name" . }}-installation
+  annotations:
+    {{- include "oap.retained" . | nindent 4 }}
+  labels:
+    {{- include "oap.labels" . | nindent 4 }}
+immutable: true
+data:
+  tenant: {{ .Values.tenant | quote }}
+  mode: {{ .Values.mode | quote }}
+  postgresqlMode: {{ .Values.postgresql.mode | quote }}
+{{- $components := list "oap" -}}
+{{- if eq .Values.mode "mock" }}{{ $components = append $components "mock" }}{{ end -}}
+{{- range $component := $components }}
+{{- $scope := dict "root" $ "component" $component }}
+{{- $database := (index $.Values $component).database }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "oap.name" $ }}-{{ $component }}-config
+  labels:
+    {{- include "oap.labels" $ | nindent 4 }}
+data:
+  APP_TENANT: {{ $.Values.tenant | quote }}
+  APP_DATABASE_HOST: {{ include "oap.databaseHost" $scope | quote }}
+  APP_DATABASE_PORT: {{ ternary "5432" ($database.port | toString) (eq $.Values.postgresql.mode "bundled") | quote }}
+  APP_DATABASE_SSLMODE: {{ ternary "disable" $database.sslMode (eq $.Values.postgresql.mode "bundled") | quote }}
+  {{- if and (eq $.Values.postgresql.mode "external") $database.caSecret }}
+  APP_DATABASE_SSLROOTCERT: /etc/postgresql/tls/ca.crt
+  {{- else if and (eq $.Values.postgresql.mode "external") (has $database.sslMode (list "verify-ca" "verify-full")) }}
+  APP_DATABASE_SSLROOTCERT: /etc/ssl/certs/ca-certificates.crt
+  {{- end }}
+  PYTHONDONTWRITEBYTECODE: "1"
+  {{- if eq $component "oap" }}
+  OAP_DEPLOYMENT_MODE: {{ $.Values.mode | quote }}
+  OAP_VRA_OBJECTS_INVENTORY: "true"
+  OAP_COLLECTOR_MODE: external
+  OAP_DATABASE_STARTUP_TIMEOUT: {{ $.Values.initialization.timeoutSeconds | quote }}
+  {{- if $.Values.integrations }}
+  OAP_INTEGRATIONS_PATH: /opt/oap-integrations
+  {{- $dependencies := list }}
+  {{- range $id := (keys $.Values.integrations | sortAlpha) }}
+  {{- $dependencies = append $dependencies (printf "/opt/oap-integration-deps/%s" $id) }}
+  {{- end }}
+  PYTHONPATH: {{ join ":" $dependencies | quote }}
+  {{- end }}
+  OAP_JSONB_PROTOTYPE: "false"
+  OAP_JSONB_MOCK_SCHEDULERS: "false"
+  OAP_REQUIRE_PROVISIONED_PACKAGE_KEYS: "true"
+  OAP_LOG_DIR: /tmp/oap-logs
+  OAP_LOG_STDOUT: "true"
+  session_max_age_minutes: {{ $.Values.oap.sessionMinutes | quote }}
+  {{- if eq $.Values.mode "mock" }}
+  OAP_LOCKED_MOCK_URL: {{ printf "http://%s-mock:8080" (include "oap.name" $) | quote }}
+  {{- end }}
+  {{- else }}
+  MOCK_AUTH_ENABLED: "true"
+  MOCK_ADMIN_ENABLED: "false"
+  MOCK_FIXTURE_PROFILE: {{ $.Values.mock.fixtureProfile | quote }}
+  MOCK_SIMULATION_ENABLED: {{ $.Values.mock.simulationEnabled | quote }}
+  {{- end }}
+{{- end }}

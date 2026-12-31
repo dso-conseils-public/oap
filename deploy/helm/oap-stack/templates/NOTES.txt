@@ -1,0 +1,28 @@
+OAP mode: {{ .Values.mode }}
+Tenant: {{ .Values.tenant }}
+Secrets: {{ .Values.secrets.provider }}
+PostgreSQL: {{ .Values.postgresql.mode }}
+
+Install and upgrade with --wait --wait-for-jobs and a sufficient --timeout.
+Initialization logs:
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "oap.name" . }}-prepare-secrets
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "oap.name" . }}-oap -c migrate
+{{- if eq .Values.mode "mock" }}
+  kubectl -n {{ .Release.Namespace }} logs deploy/{{ include "oap.name" . }}-mock -c migrate
+{{- end }}
+{{- if eq .Values.postgresql.mode "bundled" }}
+  kubectl -n {{ .Release.Namespace }} logs job/{{ include "oap.name" . }}-databases-{{ .Release.Revision }}
+{{- end }}
+
+{{- if .Values.ingress.enabled }}
+Open https://{{ .Values.ingress.host }}/
+{{- else }}
+Access through a local port-forward:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "oap.name" . }}-oap 3000:3000
+Open http://localhost:3000/
+{{- end }}
+
+Create the first administrator through the OAP setup page.
+Generated Secrets, installation identity and database PVC are retained on uninstall.
+Helm cleans up prepare-secrets hook resources on success and before the next run.
+No database rollback or automatic data deletion is performed.

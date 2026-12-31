@@ -1,0 +1,22 @@
+<main>
+  <section class="card">
+    <img src="logo.svg" alt="DSO Conseils">
+    <h1>Connexion à OAP</h1>
+    <form method="post" action="/login">
+      <input type="hidden" name="nextUrl" [value]="nextUrl">
+      <label for="username">Identifiant</label>
+      <input id="username" name="username_input" autocomplete="username" required>
+      <label for="password">Mot de passe</label>
+      <div class="password-field">
+        <input id="password" name="password_input" [attr.type]="showPassword() ? 'text' : 'password'"
+          autocomplete="current-password" required>
+        <button type="button" class="toggle-visibility" (click)="showPassword.set(!showPassword())"
+          [attr.aria-pressed]="showPassword()"
+          [attr.aria-label]="showPassword() ? 'Masquer le mot de passe' : 'Afficher le mot de passe'">{{ showPassword() ? 'Masquer' : 'Afficher' }}</button>
+      </div>
+      @if (error) { <p class="error" role="alert">Identifiant ou mot de passe incorrect.</p> }
+      @if (serverError) { <p class="error" role="alert">Erreur technique lors de la connexion. Réessayez plus tard.</p> }
+      <button mat-flat-button type="submit">Se connecter</button>
+    </form>
+  </section>
+</main>

@@ -1,0 +1,12 @@
+{
+  "/integrations/**": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/inventory/**": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/login": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/setup": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/logout": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/auth/**": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/session/**": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/whoami": { "target": "http://127.0.0.1:3000", "secure": false },
+  "/cred/**": { "target": "http://127.0.0.1:3000", "secure": false },
+  "^/$": { "target": "http://127.0.0.1:3000", "secure": false }
+}
