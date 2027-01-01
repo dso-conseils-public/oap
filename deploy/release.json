@@ -1,7 +1,7 @@
 {
   "mock": {
     "repository": "ghcr.io/dso-conseils-public/vcfa_mock_server",
-    "tag": "0.5.0"
+    "tag": "1.0.0"
   },
   "postgresql": {
     "source": "docker.io/library/postgres:15",

@@ -1,14 +1,10 @@
-"""Baseline schema of OAP: single initial migration (down_revision=None).
-
-Databases created before this baseline must be recreated empty; no data is
-migrated. Every later schema change appends a new revision after this one.
-"""
+"""Initial schema of OAP."""
 
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
-revision = "1300_oap_baseline"
+revision = "initiale"
 down_revision = None
 branch_labels = None
 depends_on = None
@@ -63,12 +59,22 @@ def upgrade():
     )
 
     op.create_table(
-        "integration_import_configs",
+        "instance_imports",
+        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
         sa.Column("integration_type", sa.String(), nullable=False),
+        sa.Column("instance_id", sa.String(), nullable=False),
+        sa.Column("position", sa.Integer(), nullable=False),
+        sa.Column("manifest_ref", sa.String()),
+        sa.Column("state", sa.String(), nullable=False),
         sa.Column("revision", sa.Integer(), nullable=False),
-        sa.Column("imports", _json(), nullable=False),
-        sa.CheckConstraint("revision > 0", name="ck_integration_import_configs_revision"),
-        sa.PrimaryKeyConstraint("integration_type", name="integration_import_configs_pkey"),
+        sa.Column("definition", _json(), nullable=False),
+        sa.CheckConstraint("state IN ('active', 'suspended')", name="ck_instance_imports_state"),
+        sa.CheckConstraint("revision > 0", name="ck_instance_imports_revision"),
+        _instance_fk(),
+    )
+    op.create_index(
+        "uq_instance_imports_manifest_ref", "instance_imports",
+        ["integration_type", "instance_id", "manifest_ref"], unique=True,
     )
 
     op.create_table(
@@ -199,4 +205,4 @@ def upgrade():
 
 
 def downgrade():
-    raise RuntimeError("La migration baseline ne peut pas etre annulee.")
+    raise RuntimeError("La migration initiale ne peut pas etre annulee.")
